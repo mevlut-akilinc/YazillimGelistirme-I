@@ -71,6 +71,15 @@ public class CodeRunResult
     /// </summary>
     public bool RunnerFailed { get; set; }
 
+    /// <summary>
+    /// Karmaşıklık analizi yapılmaya çalışıldı (soruda girdi şablonu ve beklenen karmaşıklık var, kod derlendi).
+    /// true iken MeasuredTime/MeasuredSpace null ise ölçüm başarısız oldu (ör. en küçük n'de bile süre aşımı).
+    /// </summary>
+    public bool ComplexityAnalyzed { get; set; }
+
+    /// <summary>Analizin okunabilir özeti: her n için süre ve bellek, uydurulan eğriler (rapor için).</summary>
+    public string? ComplexityDetail { get; set; }
+
     /// <summary>Geçen test oranı (0–1). Derlenmediyse veya test yoksa 0.</summary>
     public double PassRatio => Compiled && TotalTests > 0 ? (double)PassedTests / TotalTests : 0;
 }

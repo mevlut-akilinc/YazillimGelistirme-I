@@ -83,6 +83,26 @@ Veritabanına hiç bağlanmaz.
 
 Ağdan gelen olayları arayüze iletirken `Application.Current.Dispatcher.Invoke` kullanın.
 
+## Kod değerlendirme ve karmaşıklık analizi (final)
+
+Teslim iki aşamalıdır (`TcpExamServer.HandleSubmitAsync`):
+1. Çoktan seçmeli/klasik sorular hemen puanlanır, kaydedilir, öğrenciye `SubmitOk` gider. Kodlama cevapları `is_pending = true`.
+2. Arka planda `Grading/CodeEvaluator` her kodlama cevabını **bir kez derler**, tüm testlerle (gizliler dahil) çalıştırır,
+   soruda girdi şablonu varsa aynı programla `Grading/ComplexityAnalyzer`'ı çalıştırır. `Grader` yeniden puanlar,
+   `UpdateCodeGradingAsync` `submissions`, `answers` ve `code_results`'ı günceller. Sonuç Loglar ekranına yazılır.
+
+**Karmaşıklık ölçümü** (kaynak koda bakılmaz, program çalıştırılarak ölçülür):
+- Eğitmen soruya **girdi şablonu** yazar (`{n}` + Enter + `{dizi}` gibi; yer tutucular `Shared/Code/InputTemplate.cs`'de) ve isterse n listesi verir
+  (varsayılan 4.000 → 1.024.000, ikişer katlanarak). Aynı n için her öğrenci aynı girdiyi alır (sabit tohum).
+- Her n için program 3 kez çalıştırılır: süre = en kısası, bellek = Windows'un verdiği tepe fiziksel bellek (peak working set).
+  Süre aşımında (3 sn) daha büyük n denenmez. Analiz sırasında başka öğrenci kodu çalışmaz (süreler bozulmasın).
+- `ComplexityFitter`: her aday için `değer ≈ a + b·f(n)` en küçük kareler; `a` süreç açılış maliyetini yakalar. En küçük hatalı aday
+  seçilir, şüphede (hata ≤ 2×en iyi) daha basit olan. **Bilinen kısıt:** O(n) ile O(n log n) ölçümle zor ayrılır, ve ölçülen
+  programın tamamıdır (n sayı okuyan kod en az O(n) zaman alır).
+
+**Puan:** `puan × geçen test oranı × (test ağırlığı + karmaşıklık ağırlığı × uyum)`; uyum = beklenen her karmaşıklık (zaman, yer) için
+ölçülen ≤ beklenen ise 1, ortalaması. Şablon yoksa `puan × geçen test oranı`. gcc sunucuda çalışmazsa cevap puanlanmaz, beklemede kalır.
+
 ## Yayınlama (demo günü gerekirse)
 ```
 dotnet publish src/SinavSistemi.Egitmen -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true

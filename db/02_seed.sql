@@ -111,10 +111,11 @@ RETURNING id AS q5 \gset
 -- 6) Kodlama — Sıralama (E'...' dizgelerinde \n satır sonudur)
 WITH q AS (
     INSERT INTO questions (category_id, type, body, default_points,
-                           expected_time_complexity, expected_space_complexity, starter_code, created_by)
+                           expected_time_complexity, expected_space_complexity, input_template, complexity_sizes,
+                           starter_code, created_by)
     VALUES ((SELECT id FROM categories WHERE name = 'Sıralama'), 'Kodlama',
             'İlk satırda n, ikinci satırda n tam sayı veriliyor. Sayıları küçükten büyüğe sıralayıp aralarında boşluk olacak şekilde yazdırın.',
-            40, 'ONLogN', 'ON',
+            40, 'ONLogN', 'ON', E'{n}\n{dizi}', '4000,8000,16000,32000,64000,128000,256000,512000,1024000',
             E'#include <stdio.h>\n\nint main(void) {\n    int n;\n    scanf("%d", &n);\n    // kodunuzu yazın\n    return 0;\n}\n',
             (SELECT id FROM users WHERE username = 'egitmen'))
     RETURNING id

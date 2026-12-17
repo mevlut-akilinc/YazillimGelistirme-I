@@ -59,7 +59,7 @@ public static class Grader
             {
                 CodeRunResult? run = null;
                 codeResults?.TryGetValue(q.Id, out run);
-                details.Add(GradeCoding(q, eq.Points, run));
+                details.Add(GradeCoding(exam, q, eq.Points, run));
                 continue;
             }
 
@@ -83,18 +83,45 @@ public static class Grader
     }
 
     /// <summary>
-    /// Kodlama puanı = soru puanı × (geçen test / toplam test), en yakın tama yuvarlanır.
-    /// Tüm testleri geçen cevap "doğru" sayılır.
-    /// Karmaşıklık uygunluğu (Exam.ComplexityWeight) karmaşıklık analizcisi eklenince bu hesaba katılacak.
+    /// Kodlama puanı (final isteri 7, puan ağırlıkları eğitmenin):
+    ///   karmaşıklık ölçüldüyse:  puan × geçen test oranı × (test ağırlığı + karmaşıklık ağırlığı × uyum)
+    ///   ölçülmediyse:            puan × geçen test oranı
+    /// Uyum (0–1): beklenen her karmaşıklık (zaman, yer) için ölçülen ≤ beklenen ise 1, değilse 0; ortalaması.
+    /// Beklenenden İYİ (ör. beklenen O(n²), ölçülen O(n)) tam puan alır.
+    /// Karmaşıklık payı da geçen test oranıyla çarpılır: yanlış çalışan hızlı kod (boş main gibi) karmaşıklık puanı almaz.
+    /// Tüm testleri geçen cevap "doğru" sayılır (karmaşıklık uyumsuz olsa bile; doğru sayısı = doğruluk).
     /// </summary>
-    private static QuestionGrade GradeCoding(Question q, int points, CodeRunResult? run)
+    private static QuestionGrade GradeCoding(Exam exam, Question q, int points, CodeRunResult? run)
     {
         if (run is null || run.RunnerFailed)
             return new QuestionGrade(q.Id, q.Type, points, 0, false, IsPending: true);
 
-        int earned = (int)Math.Round(points * run.PassRatio, MidpointRounding.AwayFromZero);
+        double factor = run.PassRatio;
+        if (run.ComplexityAnalyzed)
+        {
+            var (wTest, wComplexity) = NormalizedWeights(exam);
+            factor *= wTest + wComplexity * ComplexityFit(q, run);
+        }
+
+        int earned = (int)Math.Round(points * factor, MidpointRounding.AwayFromZero);
         bool allPassed = run.Compiled && run.TotalTests > 0 && run.PassedTests == run.TotalTests;
         return new QuestionGrade(q.Id, q.Type, points, earned, allPassed, IsPending: false);
+    }
+
+    /// <summary>Karmaşıklık uyumu 0–1. Ölçülemeyen (null) karmaşıklık uyumsuz sayılır.</summary>
+    public static double ComplexityFit(Question q, CodeRunResult run)
+    {
+        var checks = new List<bool>();
+        if (q.ExpectedTimeComplexity is Complexity t) checks.Add(run.MeasuredTime is Complexity mt && mt <= t);
+        if (q.ExpectedSpaceComplexity is Complexity s) checks.Add(run.MeasuredSpace is Complexity ms && ms <= s);
+        return checks.Count == 0 ? 1 : checks.Count(c => c) / (double)checks.Count;
+    }
+
+    /// <summary>Ağırlıkların toplamı 1 değilse orantılanır; ikisi de 0 ise tamamı teste verilir.</summary>
+    private static (double Test, double Complexity) NormalizedWeights(Exam exam)
+    {
+        double t = Math.Max(0, exam.TestCaseWeight), c = Math.Max(0, exam.ComplexityWeight);
+        return t + c <= 0 ? (1, 0) : (t / (t + c), c / (t + c));
     }
 
     /// <summary>Seçilen şık, cevap anahtarındaki doğru şık mı?</summary>

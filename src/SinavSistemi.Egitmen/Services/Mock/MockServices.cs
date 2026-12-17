@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Threading;
 using SinavSistemi.Shared.Mock;
+using SinavSistemi.Shared.Converters;
 using SinavSistemi.Shared.Models;
 
 namespace SinavSistemi.Egitmen.Services.Mock;
@@ -142,11 +143,23 @@ internal class MockExamService : IExamService
                     CorrectCount = s.CorrectCount,
                     TotalQuestions = s.GradedCount,
                     Score = s.Score,
-                    SubmittedAt = s.SubmittedAt
+                    SubmittedAt = s.SubmittedAt,
+                    TimeComplexity = JoinMeasured(s, r => r.MeasuredTime),
+                    SpaceComplexity = JoinMeasured(s, r => r.MeasuredSpace)
                 })
                 .ToList();
         }
         return Task.FromResult<IReadOnlyList<ResultRow>>(rows);
+    }
+
+    /// <summary>Teslimin ölçülmüş kodlama sonuçları, virgülle ("O(n), O(n²)"); ölçülemeyen "?". Hiç yoksa null.</summary>
+    private static string? JoinMeasured(Submission s, Func<CodeRunResult, Complexity?> pick)
+    {
+        var parts = s.Answers
+            .Where(a => a.CodeResult is { ComplexityAnalyzed: true })
+            .Select(a => ComplexityText.ToDisplay(pick(a.CodeResult!)) ?? "?")
+            .ToList();
+        return parts.Count == 0 ? null : string.Join(", ", parts);
     }
 
     public Task UpdateStatusAsync(int examId, ExamStatus status, DateTime? startedAt)

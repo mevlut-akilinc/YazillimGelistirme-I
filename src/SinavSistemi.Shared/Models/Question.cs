@@ -38,6 +38,15 @@ public class Question
     public Complexity? ExpectedSpaceComplexity { get; set; }
     public string? StarterCode { get; set; }
 
+    /// <summary>
+    /// Karmaşıklık analizi için girdi şablonu; her n için programa verilecek girdiyi üretir (InputTemplate).
+    /// Ör: "{n}\n{dizi}" → ilk satırda n, ikinci satırda n rastgele sayı. Boşsa karmaşıklık ölçülmez.
+    /// </summary>
+    public string? InputTemplate { get; set; }
+
+    /// <summary>Analizde denenecek n değerleri, virgülle: "10000,20000,40000". Boşsa varsayılan liste.</summary>
+    public string? ComplexitySizes { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.Now;
 }
 

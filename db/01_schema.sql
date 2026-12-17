@@ -65,6 +65,9 @@ CREATE TABLE questions (
         CHECK (expected_time_complexity  IN ('O1', 'OLogN', 'ON', 'ONLogN', 'ON2', 'ON3', 'O2N')),
     expected_space_complexity VARCHAR(10)
         CHECK (expected_space_complexity IN ('O1', 'OLogN', 'ON', 'ONLogN', 'ON2', 'ON3', 'O2N')),
+    -- Karmaşıklık analizi (final): girdi şablonu ({n}, {dizi}…) ve denenecek n değerleri ("10000,20000,…")
+    input_template            TEXT,
+    complexity_sizes          VARCHAR(200),
     created_by                INT REFERENCES users,
     created_at                TIMESTAMP NOT NULL DEFAULT now(),
     -- Soft delete: eski sınavlar ve cevaplar bu soruya bağlı kalabilsin diye fiziksel silme yok
@@ -168,7 +171,8 @@ CREATE TABLE code_results (
     passed_tests    INT,
     total_tests     INT,
     measured_time   VARCHAR(10),
-    measured_space  VARCHAR(10)
+    measured_space  VARCHAR(10),
+    analysis_detail TEXT                 -- her n için süre/bellek ve uydurulan eğriler (rapor)
 );
 -- answer_id: PK, ayrı indeks gerekmez.
 

@@ -1,5 +1,6 @@
 using Dapper;
 using Npgsql;
+using SinavSistemi.Shared.Converters;
 using SinavSistemi.Shared.Models;
 
 namespace SinavSistemi.Egitmen.Services.Data;
@@ -227,14 +228,16 @@ public sealed class PgExamService(NpgsqlDataSource dataSource, IAuthService auth
         await conn.ExecuteAsync(
             """
             INSERT INTO code_results (answer_id, compiled, compiler_output, passed_tests, total_tests,
-                                      measured_time, measured_space)
-            SELECT a.id, @compiled, @compilerOutput, @passedTests, @totalTests, @measuredTime, @measuredSpace
+                                      measured_time, measured_space, analysis_detail)
+            SELECT a.id, @compiled, @compilerOutput, @passedTests, @totalTests, @measuredTime, @measuredSpace,
+                   @analysisDetail
             FROM answers a
             WHERE a.submission_id = @submissionId AND a.question_id = @questionId
             ON CONFLICT (answer_id) DO UPDATE
             SET compiled = EXCLUDED.compiled, compiler_output = EXCLUDED.compiler_output,
                 passed_tests = EXCLUDED.passed_tests, total_tests = EXCLUDED.total_tests,
-                measured_time = EXCLUDED.measured_time, measured_space = EXCLUDED.measured_space
+                measured_time = EXCLUDED.measured_time, measured_space = EXCLUDED.measured_space,
+                analysis_detail = EXCLUDED.analysis_detail
             """,
             coded.Where(a => a.CodeResult is not null).Select(a => new
             {
@@ -244,9 +247,10 @@ public sealed class PgExamService(NpgsqlDataSource dataSource, IAuthService auth
                 compilerOutput = a.CodeResult.CompilerOutput,
                 passedTests = a.CodeResult.PassedTests,
                 totalTests = a.CodeResult.TotalTests,
-                // Enum adı ('ONLogN'), questions.expected_*_complexity ile aynı biçim. Karmaşıklık analizcisine kadar NULL.
+                // Enum adı ('ONLogN'), questions.expected_*_complexity ile aynı biçim. Ölçülemediyse NULL.
                 measuredTime = a.CodeResult.MeasuredTime?.ToString(),
-                measuredSpace = a.CodeResult.MeasuredSpace?.ToString()
+                measuredSpace = a.CodeResult.MeasuredSpace?.ToString(),
+                analysisDetail = a.CodeResult.ComplexityDetail
             }), tx);
 
         await tx.CommitAsync();
@@ -255,7 +259,8 @@ public sealed class PgExamService(NpgsqlDataSource dataSource, IAuthService auth
     public async Task<IReadOnlyList<ResultRow>> GetResultsAsync(int examId)
     {
         await using var conn = await dataSource.OpenConnectionAsync();
-        // Time/SpaceComplexity şimdilik NULL (final: code_results)
+        // Zaman/yer karmaşıklığı: öğrencinin kodlama cevaplarının ölçülen değerleri (soru sırasıyla, virgülle).
+        // Enum adları ('ONLogN') burada okunur, ekranda gösterilecek biçime ("O(n log n)") C#'ta çevrilir.
         var rows = await conn.QueryAsync<ResultRow>(
             """
             SELECT COALESCE(u.student_number, u.username) AS student_number,
@@ -265,14 +270,30 @@ public sealed class PgExamService(NpgsqlDataSource dataSource, IAuthService auth
                    COALESCE(s.graded_count, 0)    AS total_questions,
                    COALESCE(s.score, 0)           AS score,
                    s.submitted_at,
-                   NULL::varchar                  AS time_complexity,
-                   NULL::varchar                  AS space_complexity
+                   cx.time_complexity,
+                   cx.space_complexity
             FROM submissions s
             JOIN users u ON u.id = s.student_id
+            LEFT JOIN LATERAL (
+                SELECT string_agg(COALESCE(c.measured_time, '?'), ', ' ORDER BY eq.order_no)  AS time_complexity,
+                       string_agg(COALESCE(c.measured_space, '?'), ', ' ORDER BY eq.order_no) AS space_complexity
+                FROM answers a
+                JOIN code_results c    ON c.answer_id = a.id
+                JOIN exam_questions eq ON eq.exam_id = s.exam_id AND eq.question_id = a.question_id
+                WHERE a.submission_id = s.id
+                  AND (c.measured_time IS NOT NULL OR c.measured_space IS NOT NULL)
+            ) cx ON true
             WHERE s.exam_id = @examId
             ORDER BY s.score DESC NULLS LAST, s.submitted_at
             """, new { examId });
-        return rows.ToList();
+
+        var list = rows.ToList();
+        foreach (var r in list)
+        {
+            r.TimeComplexity = ComplexityText.ToDisplayList(r.TimeComplexity);
+            r.SpaceComplexity = ComplexityText.ToDisplayList(r.SpaceComplexity);
+        }
+        return list;
     }
 
     public async Task<IReadOnlyCollection<string>> GetSubmittedStudentNumbersAsync(int examId)

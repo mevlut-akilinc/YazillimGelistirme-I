@@ -5,6 +5,7 @@ using System.Net.Sockets;
 using System.Windows;
 using Npgsql;
 using SinavSistemi.Egitmen.Grading;
+using SinavSistemi.Shared.Converters;
 using SinavSistemi.Shared.Models;
 using SinavSistemi.Shared.Protocol;
 
@@ -480,7 +481,7 @@ public sealed class TcpExamServer : IExamServer
             var summary = string.Join(", ", results.Select(r =>
                 r.Value.RunnerFailed ? $"soru {r.Key}: değerlendirilemedi"
                 : !r.Value.Compiled ? $"soru {r.Key}: derlenmedi"
-                : $"soru {r.Key}: {r.Value.PassedTests}/{r.Value.TotalTests} test"));
+                : $"soru {r.Key}: {r.Value.PassedTests}/{r.Value.TotalTests} test" + ComplexitySuffix(r.Value)));
             Log(LogLevel.Bilgi, ip, $"{number} kodlama değerlendirmesi bitti — {summary}; yeni puan {grade.Percentage:0.0}");
 
             foreach (var (qid, r) in results.Where(r => r.Value.RunnerFailed))
@@ -493,6 +494,11 @@ public sealed class TcpExamServer : IExamServer
             Log(LogLevel.Hata, "Sunucu", $"{number} kodlama değerlendirmesi kaydedilemedi, beklemede kaldı: {ex.Message}");
         }
     }
+
+    /// <summary>Log için: " · zaman O(n log n), yer O(n)" (analiz yapılmadıysa boş).</summary>
+    private static string ComplexitySuffix(CodeRunResult r) => r.ComplexityAnalyzed
+        ? $" · zaman {ComplexityText.ToDisplay(r.MeasuredTime) ?? "ölçülemedi"}, yer {ComplexityText.ToDisplay(r.MeasuredSpace) ?? "ölçülemedi"}"
+        : "";
 
     /// <summary>
     /// Kaydedilecek cevap listesini sınavın GERÇEK sorularından (grade.Details) üretir, istemcinin listesinden değil:
