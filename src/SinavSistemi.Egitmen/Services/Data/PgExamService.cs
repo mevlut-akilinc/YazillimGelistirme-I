@@ -177,6 +177,81 @@ public sealed class PgExamService(NpgsqlDataSource dataSource, IAuthService auth
         await tx.CommitAsync();
     }
 
+    /// <summary>
+    /// Tek transaction: submissions toplamları + kodlama cevaplarının answers satırları + code_results.
+    /// answers satırı (submission_id, question_id) ile bulunur (uq_answers_submission_question).
+    /// code_results ON CONFLICT ile yazılır: aynı teslim yeniden değerlendirilirse eski sonuç ezilir.
+    /// </summary>
+    public async Task UpdateCodeGradingAsync(Submission submission)
+    {
+        if (submission.Id == 0)
+            throw new InvalidOperationException("Kod puanı güncellenemedi: teslim henüz kaydedilmemiş (Id = 0).");
+
+        var coded = submission.Answers.Where(a => a.CodeResult is not null || a.IsPending).ToList();
+
+        await using var conn = await dataSource.OpenConnectionAsync();
+        await using var tx = await conn.BeginTransactionAsync();
+
+        await conn.ExecuteAsync(
+            """
+            UPDATE submissions
+            SET earned_points = @earnedPoints, max_points = @maxPoints,
+                correct_count = @correctCount, graded_count = @gradedCount, score = @score
+            WHERE id = @id
+            """,
+            new
+            {
+                id = submission.Id,
+                earnedPoints = submission.EarnedPoints,
+                maxPoints = submission.MaxPoints,
+                correctCount = submission.CorrectCount,
+                gradedCount = submission.GradedCount,
+                score = submission.Score
+            }, tx);
+
+        await conn.ExecuteAsync(
+            """
+            UPDATE answers
+            SET is_correct = @isCorrect, earned_points = @earnedPoints, is_pending = @isPending
+            WHERE submission_id = @submissionId AND question_id = @questionId
+            """,
+            coded.Select(a => new
+            {
+                submissionId = submission.Id,
+                questionId = a.QuestionId,
+                isCorrect = a.IsCorrect,
+                earnedPoints = a.EarnedPoints,
+                isPending = a.IsPending
+            }), tx);
+
+        await conn.ExecuteAsync(
+            """
+            INSERT INTO code_results (answer_id, compiled, compiler_output, passed_tests, total_tests,
+                                      measured_time, measured_space)
+            SELECT a.id, @compiled, @compilerOutput, @passedTests, @totalTests, @measuredTime, @measuredSpace
+            FROM answers a
+            WHERE a.submission_id = @submissionId AND a.question_id = @questionId
+            ON CONFLICT (answer_id) DO UPDATE
+            SET compiled = EXCLUDED.compiled, compiler_output = EXCLUDED.compiler_output,
+                passed_tests = EXCLUDED.passed_tests, total_tests = EXCLUDED.total_tests,
+                measured_time = EXCLUDED.measured_time, measured_space = EXCLUDED.measured_space
+            """,
+            coded.Where(a => a.CodeResult is not null).Select(a => new
+            {
+                submissionId = submission.Id,
+                questionId = a.QuestionId,
+                compiled = a.CodeResult!.Compiled,
+                compilerOutput = a.CodeResult.CompilerOutput,
+                passedTests = a.CodeResult.PassedTests,
+                totalTests = a.CodeResult.TotalTests,
+                // Enum adı ('ONLogN'), questions.expected_*_complexity ile aynı biçim. Karmaşıklık analizcisine kadar NULL.
+                measuredTime = a.CodeResult.MeasuredTime?.ToString(),
+                measuredSpace = a.CodeResult.MeasuredSpace?.ToString()
+            }), tx);
+
+        await tx.CommitAsync();
+    }
+
     public async Task<IReadOnlyList<ResultRow>> GetResultsAsync(int examId)
     {
         await using var conn = await dataSource.OpenConnectionAsync();

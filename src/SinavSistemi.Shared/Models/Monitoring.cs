@@ -64,4 +64,13 @@ public class CodeRunResult
     public int TotalTests { get; set; }
     public Complexity? MeasuredTime { get; set; }
     public Complexity? MeasuredSpace { get; set; }
+
+    /// <summary>
+    /// gcc hiç çalıştırılamadı (kurulu değil, yol yanlış). Öğrencinin kodu hatalı DEĞİLDİR.
+    /// Sunucu bu durumda öğrenciye 0 vermez; cevap "beklemede" kalır ve eğitmen uyarılır.
+    /// </summary>
+    public bool RunnerFailed { get; set; }
+
+    /// <summary>Geçen test oranı (0–1). Derlenmediyse veya test yoksa 0.</summary>
+    public double PassRatio => Compiled && TotalTests > 0 ? (double)PassedTests / TotalTests : 0;
 }

@@ -43,7 +43,8 @@ public class GccRunner
             }
             catch (Exception ex)
             {
-                return new CodeRunResult { Compiled = false, CompilerOutput = "gcc çalıştırılamadı: " + ex.Message };
+                // gcc hiç başlamadı: öğrencinin hatası değil, ortam sorunu (Egitmen.exe bunu puanlamaz, bekletir)
+                return new CodeRunResult { Compiled = false, RunnerFailed = true, CompilerOutput = "gcc çalıştırılamadı: " + ex.Message };
             }
 
             if (compile.ExitCode != 0 || !File.Exists(exe))
@@ -51,7 +52,8 @@ public class GccRunner
                 {
                     Compiled = false,
                     // Geçici klasör yolunu kısaltıp öğrenciye sade hata göster
-                    CompilerOutput = (compile.StdErr + compile.StdOut).Replace(src, "main.c").Trim()
+                    CompilerOutput = (compile.StdErr + compile.StdOut)
+                        .Replace(src, "main.c").Replace(src.Replace('\\', '/'), "main.c").Trim()
                 };
 
             int passed = 0;

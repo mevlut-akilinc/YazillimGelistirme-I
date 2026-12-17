@@ -25,15 +25,23 @@ public record GradeResult(
 }
 
 /// <summary>
-/// Çoktan seçmeli ve klasik soruları cevap anahtarına göre puanlar (vize isteri 7).
-/// Kodlama soruları finalde değerlendirileceği için "beklemede" işaretlenir ve toplama katılmaz.
+/// Çoktan seçmeli ve klasik soruları cevap anahtarına göre puanlar (vize isteri 7),
+/// kodlama sorularını sunucudaki test sonucuna göre puanlar (final isteri 4).
+///
+/// Kodlama sorusunun sonucu yoksa (teslim yeni alındı, kod arka planda değerlendiriliyor) veya
+/// gcc sunucuda çalıştırılamadıysa soru "beklemede" işaretlenir ve toplama katılmaz.
 /// </summary>
 public static class Grader
 {
     /// <summary>Klasik soruda birden fazla kabul edilen cevabı ayırır. Ör: "free;free()"</summary>
     public const char AnswerSeparator = ';';
 
-    public static GradeResult Grade(Exam exam, IReadOnlyList<StudentAnswer> answers)
+    /// <param name="codeResults">
+    /// Soru id → CodeEvaluator sonucu. null ise tüm kodlama soruları beklemede kalır
+    /// (teslim anındaki ilk, hızlı puanlama).
+    /// </param>
+    public static GradeResult Grade(Exam exam, IReadOnlyList<StudentAnswer> answers,
+                                    IReadOnlyDictionary<int, CodeRunResult>? codeResults = null)
     {
         // Cevaplar ağdan geldiği için aynı soruya birden fazla kayıt olabilir; sonuncusu geçerli sayılır.
         // (ToDictionary bu durumda ArgumentException fırlatırdı.)
@@ -49,7 +57,9 @@ public static class Grader
 
             if (q.Type == QuestionType.Kodlama)
             {
-                details.Add(new QuestionGrade(q.Id, q.Type, eq.Points, 0, false, IsPending: true));
+                CodeRunResult? run = null;
+                codeResults?.TryGetValue(q.Id, out run);
+                details.Add(GradeCoding(q, eq.Points, run));
                 continue;
             }
 
@@ -70,6 +80,21 @@ public static class Grader
             CorrectCount: graded.Count(d => d.IsCorrect),
             GradedCount: graded.Count,
             Details: details);
+    }
+
+    /// <summary>
+    /// Kodlama puanı = soru puanı × (geçen test / toplam test), en yakın tama yuvarlanır.
+    /// Tüm testleri geçen cevap "doğru" sayılır.
+    /// Karmaşıklık uygunluğu (Exam.ComplexityWeight) karmaşıklık analizcisi eklenince bu hesaba katılacak.
+    /// </summary>
+    private static QuestionGrade GradeCoding(Question q, int points, CodeRunResult? run)
+    {
+        if (run is null || run.RunnerFailed)
+            return new QuestionGrade(q.Id, q.Type, points, 0, false, IsPending: true);
+
+        int earned = (int)Math.Round(points * run.PassRatio, MidpointRounding.AwayFromZero);
+        bool allPassed = run.Compiled && run.TotalTests > 0 && run.PassedTests == run.TotalTests;
+        return new QuestionGrade(q.Id, q.Type, points, earned, allPassed, IsPending: false);
     }
 
     /// <summary>Seçilen şık, cevap anahtarındaki doğru şık mı?</summary>

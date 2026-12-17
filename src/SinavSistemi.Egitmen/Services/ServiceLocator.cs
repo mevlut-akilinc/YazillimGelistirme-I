@@ -1,7 +1,9 @@
 using Microsoft.Extensions.Configuration;
+using SinavSistemi.Egitmen.Grading;
 using SinavSistemi.Egitmen.Services.Data;
 using SinavSistemi.Egitmen.Services.Mock;
 using SinavSistemi.Egitmen.Services.Network;
+using SinavSistemi.Shared.Code;
 
 namespace SinavSistemi.Egitmen.Services;
 
@@ -18,6 +20,9 @@ public static class ServiceLocator
 
     /// <summary>Gerçek LAN sunucusu. Arayüzü öğrencisiz denemek için Initialize içinde: new MockExamServer()</summary>
     public static IExamServer Server { get; set; } = null!;
+
+    /// <summary>Teslim edilen C kodlarını tüm testlerle çalıştırır (sunucu tarafı puanlama).</summary>
+    public static CodeEvaluator CodeEvaluator { get; set; } = null!;
 
     public const int DefaultPort = 5050;
 
@@ -40,6 +45,11 @@ public static class ServiceLocator
             ? new PgExamService(ds, Auth, new LogFileWriter(Db.GetLogDirectory(config)))
             : new MockExamService();
 
-        Server = new TcpExamServer(StudentAuth, Exams);
+        // appsettings "GccPath": gcc PATH'te değilse tam yol, JSON'da ters bölü çift yazılır:
+        // "C:\\msys64\\ucrt64\\bin\\gcc.exe". Anahtar yoksa "gcc".
+        var gcc = new GccRunner { GccPath = config.GetValue("GccPath", "gcc")! };
+        CodeEvaluator = new CodeEvaluator(gcc);
+
+        Server = new TcpExamServer(StudentAuth, Exams, CodeEvaluator);
     }
 }

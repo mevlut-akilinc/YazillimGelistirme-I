@@ -43,6 +43,14 @@ public interface IExamService
     Task<IReadOnlyList<Exam>> GetExamsAsync();
     Task<Exam> SaveAsync(Exam exam);
     Task SaveSubmissionAsync(Submission submission);
+
+    /// <summary>
+    /// Kod değerlendirmesi bittikten sonra, daha önce SaveSubmissionAsync ile kaydedilmiş teslimi günceller:
+    /// submissions toplamları, kodlama cevaplarının answers satırları (is_correct, earned_points, is_pending)
+    /// ve CodeResult'u olan her cevap için code_results satırı. submission.Id dolu olmalı. Tek transaction.
+    /// </summary>
+    Task UpdateCodeGradingAsync(Submission submission);
+
     Task<IReadOnlyList<ResultRow>> GetResultsAsync(int examId);
     Task<IReadOnlyList<LogEntry>> GetLogsAsync(int? examId = null);
 

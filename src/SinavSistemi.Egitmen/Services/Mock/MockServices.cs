@@ -111,6 +111,21 @@ internal class MockExamService : IExamService
         return Task.CompletedTask;
     }
 
+    /// <summary>
+    /// Bellekteki teslimi yeni puanlarla değiştirir. Sunucu aynı nesneyi güncelleyip gönderdiği için
+    /// çoğu zaman zaten aynıdır; yine de Id ile bulup yerine koymak, ileride kopya gönderilirse de doğru çalışır.
+    /// </summary>
+    public Task UpdateCodeGradingAsync(Submission submission)
+    {
+        lock (_submissions)
+        {
+            int i = _submissions.FindIndex(s => s.Id == submission.Id);
+            if (i < 0) throw new InvalidOperationException($"Teslim bulunamadı (Id = {submission.Id}).");
+            _submissions[i] = submission;
+        }
+        return Task.CompletedTask;
+    }
+
     /// <summary>Kaydedilmiş teslimleri Sonuçlar ekranının satır biçimine çevirir.</summary>
     public Task<IReadOnlyList<ResultRow>> GetResultsAsync(int examId)
     {
