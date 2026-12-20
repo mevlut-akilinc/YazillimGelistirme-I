@@ -1,0 +1,150 @@
+<Window x:Class="SinavSistemi.Egitmen.Views.StudentReportWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Öğrenci raporu" Width="900" Height="760" MinWidth="720" MinHeight="480"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{StaticResource BgBrush}" FontFamily="{StaticResource UiFont}">
+    <Window.Resources>
+        <!-- Beklenen / ölçülen karmaşıklık satırı (ComplexityComparison) -->
+        <DataTemplate x:Key="ComparisonTemplate">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="160"/>
+                    <ColumnDefinition Width="160"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock Text="{Binding Expected, StringFormat=Beklenen: {0}}" FontSize="13" Foreground="{StaticResource SubtleTextBrush}"/>
+                <TextBlock Grid.Column="1" Text="{Binding Measured, StringFormat=Ölçülen: {0}}" FontSize="13" FontWeight="SemiBold"
+                           Foreground="{StaticResource TextBrush}"/>
+                <TextBlock Grid.Column="2" Text="{Binding Verdict}" FontSize="13" FontWeight="SemiBold">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="{StaticResource MutedBrush}"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsOk}" Value="True">
+                                    <Setter Property="Foreground" Value="{StaticResource SuccessBrush}"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsOk}" Value="False">
+                                    <Setter Property="Foreground" Value="{StaticResource DangerBrush}"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </Grid>
+        </DataTemplate>
+
+        <!-- Salt okunur, kopyalanabilir çıktı kutusu -->
+        <Style x:Key="OutputBox" TargetType="TextBox">
+            <Setter Property="IsReadOnly" Value="True"/>
+            <Setter Property="FontFamily" Value="{StaticResource CodeFont}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Background" Value="{StaticResource BgBrush}"/>
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="10,8"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+            <Setter Property="MaxHeight" Value="240"/>
+            <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+        </Style>
+    </Window.Resources>
+
+    <DockPanel>
+        <Border DockPanel.Dock="Top" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource LineBrush}"
+                BorderThickness="0,0,0,1" Padding="24,18">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Margin="24,0,0,0">
+                    <TextBlock Text="{Binding ScoreText}" Style="{StaticResource StatNumber}" HorizontalAlignment="Right"
+                               Foreground="{StaticResource AccentBrush}"/>
+                    <TextBlock Text="{Binding ScoreCaption}" Style="{StaticResource Caption}" HorizontalAlignment="Right"/>
+                </StackPanel>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="{Binding StudentLine}" Style="{StaticResource H1}" FontSize="20" TextTrimming="CharacterEllipsis"/>
+                    <TextBlock Text="{Binding ExamLine}" Style="{StaticResource Caption}" Margin="0,4,0,0" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <Border DockPanel.Dock="Bottom" Background="{StaticResource SurfaceBrush}" BorderBrush="{StaticResource LineBrush}"
+                BorderThickness="0,1,0,0" Padding="24,14">
+            <Button Content="Kapat" Style="{StaticResource SecondaryButton}" IsCancel="True" HorizontalAlignment="Right"/>
+        </Border>
+
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <ItemsControl ItemsSource="{Binding Questions}" Margin="24,24,24,8" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,10">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Top">
+                                        <TextBlock Text="{Binding StatusText}" FontSize="13" FontWeight="SemiBold" Margin="0,0,14,0">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="{StaticResource WarningBrush}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsCorrect}" Value="True">
+                                                            <Setter Property="Foreground" Value="{StaticResource SuccessBrush}"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding IsCorrect}" Value="False">
+                                                            <Setter Property="Foreground" Value="{StaticResource DangerBrush}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                        <TextBlock Text="{Binding PointsText}" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"/>
+                                    </StackPanel>
+                                    <TextBlock TextWrapping="Wrap" FontSize="14" FontWeight="SemiBold" Foreground="{StaticResource TextBrush}">
+                                        <Run Text="{Binding Order, Mode=OneWay, StringFormat={}{0}.}"/>
+                                        <Run Text="{Binding Text, Mode=OneWay}"/>
+                                    </TextBlock>
+                                </DockPanel>
+
+                                <!-- Çoktan seçmeli / klasik -->
+                                <StackPanel Visibility="{Binding IsCoding, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}">
+                                    <TextBlock Text="{Binding GivenAnswer, StringFormat=Öğrencinin cevabı: {0}}" FontSize="13" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{Binding ExpectedAnswer, StringFormat=Doğru cevap: {0}}" FontSize="13" TextWrapping="Wrap"
+                                               Foreground="{StaticResource SubtleTextBrush}" Margin="0,4,0,0"/>
+                                </StackPanel>
+
+                                <!-- Kodlama: derleme + test + karmaşıklık -->
+                                <StackPanel Visibility="{Binding IsCoding, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="{Binding Formula, StringFormat=Puan hesabı: {0}}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,14"
+                                               Foreground="{StaticResource SubtleTextBrush}"
+                                               Visibility="{Binding Formula, Converter={StaticResource NullToVis}}"/>
+
+                                    <TextBlock Text="ZAMAN KARMAŞIKLIĞI" Style="{StaticResource FieldLabel}"/>
+                                    <ContentControl Content="{Binding Time}" ContentTemplate="{StaticResource ComparisonTemplate}"
+                                                    Focusable="False" Margin="0,0,0,10"/>
+                                    <TextBlock Text="YER KARMAŞIKLIĞI" Style="{StaticResource FieldLabel}"/>
+                                    <ContentControl Content="{Binding Space}" ContentTemplate="{StaticResource ComparisonTemplate}"
+                                                    Focusable="False" Margin="0,0,0,14"/>
+
+                                    <StackPanel Margin="0,0,0,14" Visibility="{Binding Output, Converter={StaticResource NullToVis}}">
+                                        <TextBlock Text="DERLEME VE TEST" Style="{StaticResource FieldLabel}"/>
+                                        <TextBlock Text="{Binding TestText}" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,6"
+                                                   Visibility="{Binding TestText, Converter={StaticResource NullToVis}}"/>
+                                        <TextBox Text="{Binding Output, Mode=OneWay}" Style="{StaticResource OutputBox}"/>
+                                    </StackPanel>
+
+                                    <StackPanel Margin="0,0,0,14" Visibility="{Binding AnalysisDetail, Converter={StaticResource NullToVis}}">
+                                        <TextBlock Text="ÖLÇÜMLER" Style="{StaticResource FieldLabel}"/>
+                                        <TextBox Text="{Binding AnalysisDetail, Mode=OneWay}" Style="{StaticResource OutputBox}"/>
+                                    </StackPanel>
+
+                                    <TextBlock Text="TESLİM EDİLEN KOD" Style="{StaticResource FieldLabel}"/>
+                                    <TextBlock Text="Kod gönderilmedi." Style="{StaticResource Caption}"
+                                               Visibility="{Binding Code, Converter={StaticResource NullToVis}, ConverterParameter=Invert}"/>
+                                    <TextBox Text="{Binding Code, Mode=OneWay}" Style="{StaticResource CodeEditor}" IsReadOnly="True"
+                                             FontSize="13" MaxHeight="320"
+                                             Visibility="{Binding Code, Converter={StaticResource NullToVis}}"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

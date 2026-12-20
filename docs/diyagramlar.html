@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lab Sınav Sistemi Diyagramları</title>
+<style>
+body{margin:0;background:#f3f5f7;color:#16202b;font:15px/1.55 "Segoe UI",system-ui,sans-serif}
+main{max-width:1080px;margin:0 auto;padding:36px 16px 64px}
+h1{font-size:26px;margin:0 0 4px}h2{font-size:18px;margin:0}p{margin:2px 0 12px;color:#5b6877}
+nav{display:flex;flex-wrap:wrap;gap:6px 18px;margin:16px 0 28px}a{color:#0f5f8a}
+section{background:#fff;border:1px solid #dce2e8;border-radius:6px;padding:18px;margin-bottom:22px}
+img{display:block;max-width:100%;height:auto;margin:0 auto}
+</style></head><body><main>
+<h1>Lab Sınav Sistemi Diyagramları</h1><p>Görseller diagrams klasöründedir: SVG büyütülünce bozulmaz, PNG rapora eklemek içindir.</p>
+<nav><a href="#d01">Sistem mimarisi</a><a href="#d02">Kullanım senaryosu</a><a href="#d03">Sınıf diyagramı: ortak modeller</a><a href="#d04">Sınıf diyagramı: servisler</a><a href="#d05">Veritabanı (ER)</a><a href="#d06">Sıra diyagramı: öğrenci girişi</a><a href="#d07">Sıra diyagramı: sınav akışı</a><a href="#d08">Akış diyagramı: teslim ve puanlama</a><a href="#d09">Akış diyagramı: kod değerlendirme</a><a href="#d10">Akış diyagramı: öğrencinin sınav süreci</a></nav>
+<section id="d01"><h2>Sistem mimarisi</h2><p>Egitmen.exe, Ogrenci.exe, veritabanı ve GCC’nin bilgisayarlara dağılımı. Raporda Şekil 1. <a href="diagrams/01-mimari.svg">SVG</a> · <a href="diagrams/01-mimari.png">PNG</a></p><img src="diagrams/01-mimari.svg" alt="Sistem mimarisi"></section>
+<section id="d02"><h2>Kullanım senaryosu</h2><p>Eğitmen, öğrenci ve GCC aktörleri ile sistemin işlevleri. Raporda Şekil 2. <a href="diagrams/02-kullanim-senaryosu.svg">SVG</a> · <a href="diagrams/02-kullanim-senaryosu.png">PNG</a></p><img src="diagrams/02-kullanim-senaryosu.svg" alt="Kullanım senaryosu"></section>
+<section id="d03"><h2>Sınıf diyagramı: ortak modeller</h2><p>SinavSistemi.Shared içindeki model sınıfları. Raporda Şekil 6. <a href="diagrams/03-sinif-model.svg">SVG</a> · <a href="diagrams/03-sinif-model.png">PNG</a></p><img src="diagrams/03-sinif-model.svg" alt="Sınıf diyagramı: ortak modeller"></section>
+<section id="d04"><h2>Sınıf diyagramı: servisler</h2><p>Ağ, değerlendirme ve veri servislerinin bağımlılıkları. Raporda Şekil 7. <a href="diagrams/04-sinif-servis.svg">SVG</a> · <a href="diagrams/04-sinif-servis.png">PNG</a></p><img src="diagrams/04-sinif-servis.svg" alt="Sınıf diyagramı: servisler"></section>
+<section id="d05"><h2>Veritabanı (ER)</h2><p>db/01_schema.sql içindeki 11 tablo ve 14 yabancı anahtar. Raporda Şekil 5. <a href="diagrams/05-veritabani.svg">SVG</a> · <a href="diagrams/05-veritabani.png">PNG</a></p><img src="diagrams/05-veritabani.svg" alt="Veritabanı (ER)"></section>
+<section id="d06"><h2>Sıra diyagramı: öğrenci girişi</h2><p>Girişin doğrulanması ve ret durumları. Raporda yok. <a href="diagrams/06-sira-giris.svg">SVG</a> · <a href="diagrams/06-sira-giris.png">PNG</a></p><img src="diagrams/06-sira-giris.svg" alt="Sıra diyagramı: öğrenci girişi"></section>
+<section id="d07"><h2>Sıra diyagramı: sınav akışı</h2><p>Girişten sonuçlara kadar mesajların sırası. Raporda Şekil 3. <a href="diagrams/07-sira-sinav.svg">SVG</a> · <a href="diagrams/07-sira-sinav.png">PNG</a></p><img src="diagrams/07-sira-sinav.svg" alt="Sıra diyagramı: sınav akışı"></section>
+<section id="d08"><h2>Akış diyagramı: teslim ve puanlama</h2><p>Sunucunun teslim kontrolleri. Raporda Şekil 4(a). <a href="diagrams/08-akis-teslim.svg">SVG</a> · <a href="diagrams/08-akis-teslim.png">PNG</a></p><img src="diagrams/08-akis-teslim.svg" alt="Akış diyagramı: teslim ve puanlama"></section>
+<section id="d09"><h2>Akış diyagramı: kod değerlendirme</h2><p>Derleme, test, karmaşıklık ölçümü ve puan. Raporda Şekil 4(b). <a href="diagrams/09-akis-kod.svg">SVG</a> · <a href="diagrams/09-akis-kod.png">PNG</a></p><img src="diagrams/09-akis-kod.svg" alt="Akış diyagramı: kod değerlendirme"></section>
+<section id="d10"><h2>Akış diyagramı: öğrencinin sınav süreci</h2><p>Ogrenci.exe içindeki akış. Raporda yok. <a href="diagrams/10-akis-ogrenci.svg">SVG</a> · <a href="diagrams/10-akis-ogrenci.png">PNG</a></p><img src="diagrams/10-akis-ogrenci.svg" alt="Akış diyagramı: öğrencinin sınav süreci"></section>
+</main></body></html>
