@@ -44,7 +44,7 @@ public class ExamBuilderViewModel : ObservableObject, IPageLifecycle
         SaveAndDistributeCommand = new AsyncRelayCommand(() => SaveAsync(true));
         ClearCommand = new RelayCommand(Clear);
 
-        _ = OnNavigatedToAsync();
+        OnNavigatedToAsync().ShowErrors("Sınav oluşturma sayfası yüklenemedi");
     }
 
     public ObservableCollection<Question> Bank { get; } = new();

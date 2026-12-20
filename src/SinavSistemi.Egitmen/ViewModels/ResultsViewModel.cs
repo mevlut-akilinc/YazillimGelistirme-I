@@ -27,7 +27,7 @@ public class ResultsViewModel : ObservableObject, IPageLifecycle
         ExportCommand = new RelayCommand(Export, () => Rows.Count > 0);
         RegradeCommand = new AsyncRelayCommand(RegradeAsync, () => SelectedExam is not null && Rows.Any(r => r.PendingCount > 0));
         OpenReportCommand = new RelayCommand(p => OpenReport(p as ResultRow));
-        _ = OnNavigatedToAsync();
+        OnNavigatedToAsync().ShowErrors("Sonuçlar yüklenemedi");
     }
 
     public ObservableCollection<Exam> Exams { get; } = new();
@@ -36,7 +36,7 @@ public class ResultsViewModel : ObservableObject, IPageLifecycle
     public Exam? SelectedExam
     {
         get => _selectedExam;
-        set { if (SetProperty(ref _selectedExam, value)) _ = LoadAsync(); }
+        set { if (SetProperty(ref _selectedExam, value)) LoadAsync().ShowErrors("Sınav sonuçları yüklenemedi"); }
     }
 
     public ResultRow? SelectedRow { get => _selectedRow; set => SetProperty(ref _selectedRow, value); }

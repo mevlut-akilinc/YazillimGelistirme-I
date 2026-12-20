@@ -29,7 +29,7 @@ public class StudentsViewModel : ObservableObject, IPageLifecycle
         EditCommand = new RelayCommand(p => { if (p is User u) BeginEdit(u); });
         DeleteCommand = new AsyncRelayCommand(p => DeleteAsync(p as User));
         ImportCommand = new AsyncRelayCommand(ImportAsync);
-        _ = OnNavigatedToAsync();
+        OnNavigatedToAsync().ShowErrors("Öğrenci listesi yüklenemedi");
     }
 
     public ObservableCollection<User> Students { get; } = new();

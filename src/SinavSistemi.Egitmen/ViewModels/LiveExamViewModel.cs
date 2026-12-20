@@ -36,7 +36,7 @@ public class LiveExamViewModel : ObservableObject, IPageLifecycle
             () => _server.IsRunning && SelectedExam is not null && !HasActiveExam && Students.Count > 0);
         EndExamCommand = new AsyncRelayCommand(EndExamAsync, () => HasActiveExam);
 
-        _ = OnNavigatedToAsync();
+        OnNavigatedToAsync().ShowErrors("Canlı sınav sayfası yüklenemedi");
     }
 
     public ObservableCollection<Exam> Exams { get; } = new();
@@ -160,7 +160,7 @@ public class LiveExamViewModel : ObservableObject, IPageLifecycle
         var left = end - DateTime.Now;
         if (left <= TimeSpan.Zero)
         {
-            _ = FinishAsync();   // süre doldu → sunucu yeni gönderimleri reddeder
+            FinishAsync().ShowErrors("Sınav bitirilemedi");   // süre doldu → sunucu yeni gönderimleri reddeder
             return;
         }
         RemainingTime = left.ToString(left.TotalHours >= 1 ? @"h\:mm\:ss" : @"mm\:ss");
