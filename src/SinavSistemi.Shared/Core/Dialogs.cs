@@ -21,6 +21,22 @@ public static class Dialogs
     public static void Error(string message, string title = "Hata")
         => Show(message, title, MessageBoxButton.OK, MessageBoxImage.Error);
 
+    /// <returns>Evet: true, Hayır: false, İptal: null.</returns>
+    public static bool? YesNoCancel(string message, string title = "Onay")
+        => Show(message, title, MessageBoxButton.YesNoCancel, MessageBoxImage.Warning) switch
+        {
+            MessageBoxResult.Yes => true,
+            MessageBoxResult.No => false,
+            _ => null
+        };
+
+    public static string? OpenFile(string filter)
+    {
+        var dlg = new OpenFileDialog { Filter = filter };
+        var ok = Owner is { } o ? dlg.ShowDialog(o) : dlg.ShowDialog();
+        return ok == true ? dlg.FileName : null;
+    }
+
     public static string? SaveFile(string filter, string defaultName)
     {
         var dlg = new SaveFileDialog { Filter = filter, FileName = defaultName };

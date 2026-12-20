@@ -47,8 +47,17 @@ public class StudentAnswer
 
     [JsonIgnore] public bool? IsCorrect { get; set; }
     [JsonIgnore] public int? EarnedPoints { get; set; }
-    /// <summary>Kodlama sorusu: finalde puanlanacak.</summary>
+    /// <summary>
+    /// Kodlama sorusu henüz puanlanmadı: teslim alındı, kod arka planda değerlendiriliyor
+    /// (veya sunucuda gcc çalıştırılamadığı için bekletiliyor).
+    /// </summary>
     [JsonIgnore] public bool IsPending { get; set; }
+
+    /// <summary>
+    /// Kodlama sorusu: sunucuda tüm testlerle (gizliler dahil) çalıştırmanın sonucu → code_results tablosu.
+    /// Diğer soru tiplerinde ve değerlendirme bitmeden null.
+    /// </summary>
+    [JsonIgnore] public CodeRunResult? CodeResult { get; set; }
 }
 
 public class Submission

@@ -33,6 +33,9 @@
                     <RadioButton Content="Soru Bankası" GroupName="nav" Style="{StaticResource NavItem}"
                                  Command="{Binding NavigateCommand}" CommandParameter="questions"
                                  IsChecked="{Binding CurrentKey, Mode=OneWay, Converter={StaticResource Equals}, ConverterParameter=questions}"/>
+                    <RadioButton Content="Öğrenciler" GroupName="nav" Style="{StaticResource NavItem}"
+                                 Command="{Binding NavigateCommand}" CommandParameter="students"
+                                 IsChecked="{Binding CurrentKey, Mode=OneWay, Converter={StaticResource Equals}, ConverterParameter=students}"/>
                     <RadioButton Content="Sınav Oluştur" GroupName="nav" Style="{StaticResource NavItem}"
                                  Command="{Binding NavigateCommand}" CommandParameter="builder"
                                  IsChecked="{Binding CurrentKey, Mode=OneWay, Converter={StaticResource Equals}, ConverterParameter=builder}"/>

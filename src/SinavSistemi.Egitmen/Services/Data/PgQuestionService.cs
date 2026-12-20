@@ -34,9 +34,10 @@ public sealed class PgQuestionService(NpgsqlDataSource dataSource, IAuthService 
         var created = await conn.QuerySingleAsync<(int Id, DateTime CreatedAt)>(
             """
             INSERT INTO questions (category_id, type, body, default_points, expected_answer, starter_code,
-                                   expected_time_complexity, expected_space_complexity, created_by)
+                                   expected_time_complexity, expected_space_complexity,
+                                   input_template, complexity_sizes, created_by)
             VALUES (@categoryId, @type, @text, @defaultPoints, @expectedAnswer, @starterCode,
-                    @timeComplexity, @spaceComplexity, @createdBy)
+                    @timeComplexity, @spaceComplexity, @inputTemplate, @complexitySizes, @createdBy)
             RETURNING id, created_at
             """,
             new
@@ -49,6 +50,8 @@ public sealed class PgQuestionService(NpgsqlDataSource dataSource, IAuthService 
                 starterCode = question.StarterCode,
                 timeComplexity = question.ExpectedTimeComplexity?.ToString(),
                 spaceComplexity = question.ExpectedSpaceComplexity?.ToString(),
+                inputTemplate = question.InputTemplate,
+                complexitySizes = question.ComplexitySizes,
                 createdBy = auth.CurrentSession?.User.Id
             }, tx);
 
@@ -79,7 +82,8 @@ public sealed class PgQuestionService(NpgsqlDataSource dataSource, IAuthService 
             UPDATE questions
             SET category_id = @categoryId, type = @type, body = @text, default_points = @defaultPoints,
                 expected_answer = @expectedAnswer, starter_code = @starterCode,
-                expected_time_complexity = @timeComplexity, expected_space_complexity = @spaceComplexity
+                expected_time_complexity = @timeComplexity, expected_space_complexity = @spaceComplexity,
+                input_template = @inputTemplate, complexity_sizes = @complexitySizes
             WHERE id = @id AND NOT is_deleted
             """,
             new
@@ -92,7 +96,9 @@ public sealed class PgQuestionService(NpgsqlDataSource dataSource, IAuthService 
                 expectedAnswer = question.ExpectedAnswer,
                 starterCode = question.StarterCode,
                 timeComplexity = question.ExpectedTimeComplexity?.ToString(),
-                spaceComplexity = question.ExpectedSpaceComplexity?.ToString()
+                spaceComplexity = question.ExpectedSpaceComplexity?.ToString(),
+                inputTemplate = question.InputTemplate,
+                complexitySizes = question.ComplexitySizes
             }, tx);
         if (affected == 0)
             throw new InvalidOperationException($"Soru #{question.Id} bulunamadı veya silinmiş.");

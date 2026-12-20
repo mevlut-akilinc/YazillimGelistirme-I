@@ -45,6 +45,8 @@
                     <TextBlock Style="{StaticResource Caption}">
                         <Run Text="{Binding ProgressText, Mode=OneWay}"/> · toplam <Run Text="{Binding TotalPoints, Mode=OneWay}"/> puan
                     </TextBlock>
+                    <TextBlock Text="{Binding Notice}" Foreground="{StaticResource AccentBrush}" FontSize="12" Margin="0,2,0,0"
+                               Visibility="{Binding Notice, Converter={StaticResource NullToVis}}"/>
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                     <Border CornerRadius="6" Padding="14,6" Margin="0,0,16,0" VerticalAlignment="Center">

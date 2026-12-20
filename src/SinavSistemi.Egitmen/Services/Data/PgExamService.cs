@@ -1,5 +1,6 @@
 using Dapper;
 using Npgsql;
+using SinavSistemi.Shared.Converters;
 using SinavSistemi.Shared.Models;
 
 namespace SinavSistemi.Egitmen.Services.Data;
@@ -177,27 +178,163 @@ public sealed class PgExamService(NpgsqlDataSource dataSource, IAuthService auth
         await tx.CommitAsync();
     }
 
+    /// <summary>
+    /// Tek transaction: submissions toplamları + kodlama cevaplarının answers satırları + code_results.
+    /// answers satırı (submission_id, question_id) ile bulunur (uq_answers_submission_question).
+    /// code_results ON CONFLICT ile yazılır: aynı teslim yeniden değerlendirilirse eski sonuç ezilir.
+    /// </summary>
+    public async Task UpdateCodeGradingAsync(Submission submission)
+    {
+        if (submission.Id == 0)
+            throw new InvalidOperationException("Kod puanı güncellenemedi: teslim henüz kaydedilmemiş (Id = 0).");
+
+        var coded = submission.Answers.Where(a => a.CodeResult is not null || a.IsPending).ToList();
+
+        await using var conn = await dataSource.OpenConnectionAsync();
+        await using var tx = await conn.BeginTransactionAsync();
+
+        await conn.ExecuteAsync(
+            """
+            UPDATE submissions
+            SET earned_points = @earnedPoints, max_points = @maxPoints,
+                correct_count = @correctCount, graded_count = @gradedCount, score = @score
+            WHERE id = @id
+            """,
+            new
+            {
+                id = submission.Id,
+                earnedPoints = submission.EarnedPoints,
+                maxPoints = submission.MaxPoints,
+                correctCount = submission.CorrectCount,
+                gradedCount = submission.GradedCount,
+                score = submission.Score
+            }, tx);
+
+        await conn.ExecuteAsync(
+            """
+            UPDATE answers
+            SET is_correct = @isCorrect, earned_points = @earnedPoints, is_pending = @isPending
+            WHERE submission_id = @submissionId AND question_id = @questionId
+            """,
+            coded.Select(a => new
+            {
+                submissionId = submission.Id,
+                questionId = a.QuestionId,
+                isCorrect = a.IsCorrect,
+                earnedPoints = a.EarnedPoints,
+                isPending = a.IsPending
+            }), tx);
+
+        await conn.ExecuteAsync(
+            """
+            INSERT INTO code_results (answer_id, compiled, compiler_output, passed_tests, total_tests,
+                                      measured_time, measured_space, analysis_detail)
+            SELECT a.id, @compiled, @compilerOutput, @passedTests, @totalTests, @measuredTime, @measuredSpace,
+                   @analysisDetail
+            FROM answers a
+            WHERE a.submission_id = @submissionId AND a.question_id = @questionId
+            ON CONFLICT (answer_id) DO UPDATE
+            SET compiled = EXCLUDED.compiled, compiler_output = EXCLUDED.compiler_output,
+                passed_tests = EXCLUDED.passed_tests, total_tests = EXCLUDED.total_tests,
+                measured_time = EXCLUDED.measured_time, measured_space = EXCLUDED.measured_space,
+                analysis_detail = EXCLUDED.analysis_detail
+            """,
+            coded.Where(a => a.CodeResult is not null).Select(a => new
+            {
+                submissionId = submission.Id,
+                questionId = a.QuestionId,
+                compiled = a.CodeResult!.Compiled,
+                compilerOutput = a.CodeResult.CompilerOutput,
+                passedTests = a.CodeResult.PassedTests,
+                totalTests = a.CodeResult.TotalTests,
+                // Enum adı ('ONLogN'), questions.expected_*_complexity ile aynı biçim. Ölçülemediyse NULL.
+                measuredTime = a.CodeResult.MeasuredTime?.ToString(),
+                measuredSpace = a.CodeResult.MeasuredSpace?.ToString(),
+                analysisDetail = a.CodeResult.ComplexityDetail
+            }), tx);
+
+        await tx.CommitAsync();
+    }
+
+    public async Task<IReadOnlyList<Submission>> GetSubmissionsAsync(int examId)
+    {
+        await using var conn = await dataSource.OpenConnectionAsync();
+        await using var grid = await conn.QueryMultipleAsync(
+            """
+            SELECT s.id, s.submitted_at, COALESCE(s.client_ip, '') AS ip_address,
+                   COALESCE(s.earned_points, 0) AS earned_points, COALESCE(s.max_points, 0) AS max_points,
+                   COALESCE(s.correct_count, 0) AS correct_count, COALESCE(s.graded_count, 0) AS graded_count,
+                   COALESCE(s.score, 0) AS score,
+                   u.id AS student_id, u.username, u.full_name, u.student_number, u.class_name
+            FROM submissions s
+            JOIN users u ON u.id = s.student_id
+            WHERE s.exam_id = @examId
+            ORDER BY s.submitted_at, s.id;
+
+            SELECT a.submission_id, a.question_id, a.selected_option_id, a.answer_text AS text, a.code,
+                   a.is_correct, a.earned_points, a.is_pending,
+                   (c.answer_id IS NOT NULL) AS has_code_result,
+                   COALESCE(c.compiled, false) AS compiled, COALESCE(c.compiler_output, '') AS compiler_output,
+                   COALESCE(c.passed_tests, 0) AS passed_tests, COALESCE(c.total_tests, 0) AS total_tests,
+                   c.measured_time, c.measured_space, c.analysis_detail
+            FROM answers a
+            JOIN submissions s ON s.id = a.submission_id
+            LEFT JOIN code_results c ON c.answer_id = a.id
+            WHERE s.exam_id = @examId
+            ORDER BY a.submission_id, a.id;
+            """, new { examId });
+
+        var submissions = (await grid.ReadAsync<SubmissionRow>()).ToList();
+        var answers = (await grid.ReadAsync<AnswerRow>()).ToLookup(a => a.SubmissionId);
+        return submissions.Select(s => s.ToSubmission(examId, answers[s.Id])).ToList();
+    }
+
     public async Task<IReadOnlyList<ResultRow>> GetResultsAsync(int examId)
     {
         await using var conn = await dataSource.OpenConnectionAsync();
-        // Time/SpaceComplexity şimdilik NULL (final: code_results)
+        // Zaman/yer karmaşıklığı: öğrencinin kodlama cevaplarının ölçülen değerleri (soru sırasıyla, virgülle).
+        // Enum adları ('ONLogN') burada okunur, ekranda gösterilecek biçime ("O(n log n)") C#'ta çevrilir.
         var rows = await conn.QueryAsync<ResultRow>(
             """
             SELECT COALESCE(u.student_number, u.username) AS student_number,
                    u.full_name,
                    COALESCE(u.class_name, '')     AS class_name,
                    COALESCE(s.correct_count, 0)   AS correct_count,
-                   COALESCE(s.graded_count, 0)    AS total_questions,
+                   an.total_questions,
+                   an.pending_count,
                    COALESCE(s.score, 0)           AS score,
                    s.submitted_at,
-                   NULL::varchar                  AS time_complexity,
-                   NULL::varchar                  AS space_complexity
+                   cx.time_complexity,
+                   cx.space_complexity
             FROM submissions s
             JOIN users u ON u.id = s.student_id
+            -- Teslimde sınavın her sorusu için bir answers satırı vardır (cevaplanmamış olsa da)
+            CROSS JOIN LATERAL (
+                SELECT count(*)::int                             AS total_questions,
+                       (count(*) FILTER (WHERE a.is_pending))::int AS pending_count
+                FROM answers a
+                WHERE a.submission_id = s.id
+            ) an
+            LEFT JOIN LATERAL (
+                SELECT string_agg(COALESCE(c.measured_time, '?'), ', ' ORDER BY eq.order_no)  AS time_complexity,
+                       string_agg(COALESCE(c.measured_space, '?'), ', ' ORDER BY eq.order_no) AS space_complexity
+                FROM answers a
+                JOIN code_results c    ON c.answer_id = a.id
+                JOIN exam_questions eq ON eq.exam_id = s.exam_id AND eq.question_id = a.question_id
+                WHERE a.submission_id = s.id
+                  AND (c.measured_time IS NOT NULL OR c.measured_space IS NOT NULL)
+            ) cx ON true
             WHERE s.exam_id = @examId
             ORDER BY s.score DESC NULLS LAST, s.submitted_at
             """, new { examId });
-        return rows.ToList();
+
+        var list = rows.ToList();
+        foreach (var r in list)
+        {
+            r.TimeComplexity = ComplexityText.ToDisplayList(r.TimeComplexity);
+            r.SpaceComplexity = ComplexityText.ToDisplayList(r.SpaceComplexity);
+        }
+        return list;
     }
 
     public async Task<IReadOnlyCollection<string>> GetSubmittedStudentNumbersAsync(int examId)
@@ -290,6 +427,77 @@ public sealed class PgExamService(NpgsqlDataSource dataSource, IAuthService auth
         public int QuestionId { get; set; }
         public int Order { get; set; }
         public int Points { get; set; }
+    }
+
+    private sealed class SubmissionRow
+    {
+        public int Id { get; set; }
+        public DateTime SubmittedAt { get; set; }
+        public string IpAddress { get; set; } = "";
+        public int EarnedPoints { get; set; }
+        public int MaxPoints { get; set; }
+        public int CorrectCount { get; set; }
+        public int GradedCount { get; set; }
+        public double Score { get; set; }
+        public int StudentId { get; set; }
+        public string Username { get; set; } = "";
+        public string FullName { get; set; } = "";
+        public string? StudentNumber { get; set; }
+        public string? ClassName { get; set; }
+
+        public Submission ToSubmission(int examId, IEnumerable<AnswerRow> answers) => new()
+        {
+            Id = Id,
+            ExamId = examId,
+            SubmittedAt = SubmittedAt,
+            IpAddress = IpAddress,
+            EarnedPoints = EarnedPoints,
+            MaxPoints = MaxPoints,
+            CorrectCount = CorrectCount,
+            GradedCount = GradedCount,
+            Score = Score,
+            Student = new User
+            {
+                Id = StudentId, Username = Username, FullName = FullName,
+                StudentNumber = StudentNumber, ClassName = ClassName, Role = UserRole.Ogrenci
+            },
+            Answers = answers.Select(a => a.ToAnswer()).ToList()
+        };
+    }
+
+    private sealed class AnswerRow
+    {
+        public int SubmissionId { get; set; }
+        public int QuestionId { get; set; }
+        public int? SelectedOptionId { get; set; }
+        public string? Text { get; set; }
+        public string? Code { get; set; }
+        public bool? IsCorrect { get; set; }
+        public int? EarnedPoints { get; set; }
+        public bool IsPending { get; set; }
+        public bool HasCodeResult { get; set; }
+        public bool Compiled { get; set; }
+        public string CompilerOutput { get; set; } = "";
+        public int PassedTests { get; set; }
+        public int TotalTests { get; set; }
+        public string? MeasuredTime { get; set; }
+        public string? MeasuredSpace { get; set; }
+        public string? AnalysisDetail { get; set; }
+
+        public StudentAnswer ToAnswer() => new()
+        {
+            QuestionId = QuestionId, SelectedOptionId = SelectedOptionId, Text = Text, Code = Code,
+            IsCorrect = IsCorrect, EarnedPoints = EarnedPoints, IsPending = IsPending,
+            CodeResult = !HasCodeResult ? null : new CodeRunResult
+            {
+                Compiled = Compiled, CompilerOutput = CompilerOutput, PassedTests = PassedTests, TotalTests = TotalTests,
+                MeasuredTime = QuestionData.ParseComplexity(MeasuredTime),
+                MeasuredSpace = QuestionData.ParseComplexity(MeasuredSpace),
+                // Ayrı kolon yok: analiz yapıldıysa (başarısız olsa da) analysis_detail her zaman yazılır
+                ComplexityAnalyzed = AnalysisDetail is not null,
+                ComplexityDetail = AnalysisDetail
+            }
+        };
     }
 
     private sealed class LogRow

@@ -64,6 +64,8 @@ public static class MockData
             Text = "İlk satırda n, ikinci satırda n tam sayı veriliyor. Sayıları küçükten büyüğe sıralayıp aralarında boşluk olacak şekilde yazdırın.",
             ExpectedTimeComplexity = Complexity.ONLogN,
             ExpectedSpaceComplexity = Complexity.ON,
+            InputTemplate = "{n}\n{dizi}",
+            ComplexitySizes = "4000,8000,16000,32000,64000,128000,256000,512000,1024000",
             StarterCode = "#include <stdio.h>\n\nint main(void) {\n    int n;\n    scanf(\"%d\", &n);\n    // kodunuzu yazın\n    return 0;\n}\n",
             TestCases =
             {

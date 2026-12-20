@@ -23,6 +23,8 @@ erDiagram
         text starter_code
         varchar expected_time_complexity "O1 | OLogN | ON | ONLogN | ON2 | ON3 | O2N"
         varchar expected_space_complexity "aynı değerler"
+        text input_template "karmaşıklık analizi girdisi"
+        varchar complexity_sizes "denenecek n değerleri"
         int created_by FK
         timestamp created_at
         boolean is_deleted "soft delete"
@@ -80,7 +82,7 @@ erDiagram
         text code
         boolean is_correct
         int earned_points
-        boolean is_pending "kodlama: finalde"
+        boolean is_pending "kod henüz puanlanmadı"
     }
     CODE_RESULTS {
         int answer_id PK, FK
@@ -90,6 +92,7 @@ erDiagram
         int total_tests
         varchar measured_time
         varchar measured_space
+        text analysis_detail "n başına süre ve bellek"
     }
     LOGS {
         bigint id PK

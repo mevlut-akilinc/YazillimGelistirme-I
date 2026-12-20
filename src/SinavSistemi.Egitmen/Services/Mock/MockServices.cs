@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Threading;
 using SinavSistemi.Shared.Mock;
+using SinavSistemi.Shared.Converters;
 using SinavSistemi.Shared.Models;
 
 namespace SinavSistemi.Egitmen.Services.Mock;
@@ -36,19 +37,20 @@ internal class MockAuthService : IAuthService
     }
 }
 
-/// <summary>Demo: listedeki (veya herhangi bir) numara + şifre 1234.</summary>
-internal class MockStudentAuthenticator : IStudentAuthenticator
+/// <summary>Demo: Öğrenciler ekranındaki hesaplar kendi şifresiyle, listede olmayan numaralar 1234 ile girer.</summary>
+internal class MockStudentAuthenticator(MockStudentService students) : IStudentAuthenticator
 {
     public Task<User?> ValidateAsync(string studentNumber, string password)
     {
+        var (known, user) = students.Check(studentNumber, password);
+        if (known) return Task.FromResult(user);
         if (password != "1234") return Task.FromResult<User?>(null);
 
-        var known = MockData.Students.FirstOrDefault(s => s.No == studentNumber);
         return Task.FromResult<User?>(new User
         {
             Username = studentNumber,
             StudentNumber = studentNumber,
-            FullName = known.Name ?? $"Öğrenci {studentNumber}",
+            FullName = $"Öğrenci {studentNumber}",
             ClassName = "1-A",
             Role = UserRole.Ogrenci
         });
@@ -111,6 +113,30 @@ internal class MockExamService : IExamService
         return Task.CompletedTask;
     }
 
+    /// <summary>
+    /// Bellekteki teslimi yeni puanlarla değiştirir. Sunucu aynı nesneyi güncelleyip gönderdiği için
+    /// çoğu zaman zaten aynıdır; yine de Id ile bulup yerine koymak, ileride kopya gönderilirse de doğru çalışır.
+    /// </summary>
+    public Task UpdateCodeGradingAsync(Submission submission)
+    {
+        lock (_submissions)
+        {
+            int i = _submissions.FindIndex(s => s.Id == submission.Id);
+            if (i < 0) throw new InvalidOperationException($"Teslim bulunamadı (Id = {submission.Id}).");
+            _submissions[i] = submission;
+        }
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<Submission>> GetSubmissionsAsync(int examId)
+    {
+        lock (_submissions)
+        {
+            return Task.FromResult<IReadOnlyList<Submission>>(
+                _submissions.Where(s => s.ExamId == examId).ToList());
+        }
+    }
+
     /// <summary>Kaydedilmiş teslimleri Sonuçlar ekranının satır biçimine çevirir.</summary>
     public Task<IReadOnlyList<ResultRow>> GetResultsAsync(int examId)
     {
@@ -125,13 +151,26 @@ internal class MockExamService : IExamService
                     FullName = s.Student.FullName,
                     ClassName = s.Student.ClassName ?? "",
                     CorrectCount = s.CorrectCount,
-                    TotalQuestions = s.GradedCount,
+                    TotalQuestions = s.Answers.Count,
+                    PendingCount = s.Answers.Count(a => a.IsPending),
                     Score = s.Score,
-                    SubmittedAt = s.SubmittedAt
+                    SubmittedAt = s.SubmittedAt,
+                    TimeComplexity = JoinMeasured(s, r => r.MeasuredTime),
+                    SpaceComplexity = JoinMeasured(s, r => r.MeasuredSpace)
                 })
                 .ToList();
         }
         return Task.FromResult<IReadOnlyList<ResultRow>>(rows);
+    }
+
+    /// <summary>Teslimin ölçülmüş kodlama sonuçları, virgülle ("O(n), O(n²)"); ölçülemeyen "?". Hiç yoksa null.</summary>
+    private static string? JoinMeasured(Submission s, Func<CodeRunResult, Complexity?> pick)
+    {
+        var parts = s.Answers
+            .Where(a => a.CodeResult is { ComplexityAnalyzed: true })
+            .Select(a => ComplexityText.ToDisplay(pick(a.CodeResult!)) ?? "?")
+            .ToList();
+        return parts.Count == 0 ? null : string.Join(", ", parts);
     }
 
     public Task UpdateStatusAsync(int examId, ExamStatus status, DateTime? startedAt)
@@ -185,6 +224,7 @@ internal class MockExamServer : IExamServer
 
     public bool IsRunning { get; private set; }
     public string LocalAddress => "192.168.1.10";
+    public IReadOnlyList<string> OtherAddresses => [];
     public int Port { get; private set; }
 
     public event EventHandler<ConnectedStudent>? StudentConnected;
@@ -208,6 +248,7 @@ internal class MockExamServer : IExamServer
                 {
                     StudentNumber = s.No,
                     FullName = s.Name,
+                    ClassName = "1-A",
                     IpAddress = s.Ip,
                     ConnectedAt = DateTime.Now,
                     State = ClientState.Bagli
@@ -244,7 +285,7 @@ internal class MockExamServer : IExamServer
         return Task.CompletedTask;
     }
 
-    public Task BroadcastExamAsync(Exam exam)
+    public Task BroadcastExamAsync(Exam exam, bool onlyOwnClass = false)
     {
         foreach (var s in _students.Where(x => x.State == ClientState.Bagli))
         {

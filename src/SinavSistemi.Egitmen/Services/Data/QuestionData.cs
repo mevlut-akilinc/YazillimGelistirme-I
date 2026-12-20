@@ -16,7 +16,8 @@ internal static class QuestionData
 
     private const string ActiveSql = """
         SELECT q.id, q.type, c.name AS category, q.body AS text, q.default_points, q.expected_answer,
-               q.starter_code, q.expected_time_complexity, q.expected_space_complexity, q.created_at
+               q.starter_code, q.expected_time_complexity, q.expected_space_complexity,
+               q.input_template, q.complexity_sizes, q.created_at
         FROM questions q
         JOIN categories c ON c.id = q.category_id
         WHERE NOT q.is_deleted
@@ -38,7 +39,8 @@ internal static class QuestionData
     /// <summary>Verilen id'ler — silinmiş (is_deleted) sorular DAHİL (geçmiş sınavların parçası).</summary>
     private const string ByIdsSql = """
         SELECT q.id, q.type, c.name AS category, q.body AS text, q.default_points, q.expected_answer,
-               q.starter_code, q.expected_time_complexity, q.expected_space_complexity, q.created_at
+               q.starter_code, q.expected_time_complexity, q.expected_space_complexity,
+               q.input_template, q.complexity_sizes, q.created_at
         FROM questions q
         JOIN categories c ON c.id = q.category_id
         WHERE q.id = ANY(@ids)
@@ -98,6 +100,8 @@ internal static class QuestionData
         public string? StarterCode { get; set; }
         public string? ExpectedTimeComplexity { get; set; }
         public string? ExpectedSpaceComplexity { get; set; }
+        public string? InputTemplate { get; set; }
+        public string? ComplexitySizes { get; set; }
         public DateTime CreatedAt { get; set; }
 
         public Question ToQuestion() => new()
@@ -111,6 +115,8 @@ internal static class QuestionData
             StarterCode = StarterCode,
             ExpectedTimeComplexity = ParseComplexity(ExpectedTimeComplexity),
             ExpectedSpaceComplexity = ParseComplexity(ExpectedSpaceComplexity),
+            InputTemplate = InputTemplate,
+            ComplexitySizes = ComplexitySizes,
             CreatedAt = CreatedAt
         };
     }

@@ -36,6 +36,8 @@
                         </Ellipse>
                         <TextBlock Text="{Binding ServerAddress}" FontSize="16" FontWeight="SemiBold" FontFamily="{StaticResource CodeFont}"/>
                     </StackPanel>
+                    <TextBlock Text="{Binding OtherAddressesText}" Style="{StaticResource Caption}" FontSize="11" TextWrapping="Wrap" Margin="0,-6,0,10"
+                               Visibility="{Binding OtherAddressesText, Converter={StaticResource NullToVis}}"/>
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="70"/>
@@ -117,6 +119,7 @@
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="ÖĞRENCİ NO" Binding="{Binding StudentNumber}" Width="110"/>
                             <DataGridTextColumn Header="AD SOYAD" Binding="{Binding FullName}" Width="*"/>
+                            <DataGridTextColumn Header="SINIF" Binding="{Binding ClassName}" Width="70"/>
                             <DataGridTextColumn Header="IP" Binding="{Binding IpAddress}" Width="120"/>
                             <DataGridTextColumn Header="CEVAP" Binding="{Binding AnsweredCount}" Width="70"/>
                             <DataGridTemplateColumn Header="DURUM" Width="130">

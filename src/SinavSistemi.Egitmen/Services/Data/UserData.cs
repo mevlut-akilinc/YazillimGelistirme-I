@@ -28,6 +28,9 @@ internal sealed class UserRow
 /// <summary>BCrypt şifre kontrolü (seed'deki pgcrypto crypt(..., gen_salt('bf')) hash'leriyle uyumlu).</summary>
 internal static class PasswordCheck
 {
+    /// <summary>Yeni şifrenin saklanacak hash'i (her çağrıda farklı tuz).</summary>
+    public static string Hash(string password) => BCrypt.Net.BCrypt.HashPassword(password, 10);
+
     /// <summary>
     /// Kullanıcı bulunamadığında da aynı süre harcansın diye karşılaştırılan sahte hash.
     /// Böylece cevap süresinden "bu kullanıcı adı var mı" anlaşılamaz.

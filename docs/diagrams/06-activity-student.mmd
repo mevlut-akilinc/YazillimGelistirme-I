@@ -1,6 +1,6 @@
 flowchart TD
     A([Başla]) --> B[Uygulamayı aç]
-    B --> C[Rol: Öğrenci seç<br/>numara, şifre, sunucu IP gir]
+    B --> C[Numara, şifre,<br/>sunucu IP gir]
     C --> D{IP geçerli ve<br/>sunucuya ulaşıldı mı?}
     D -- Hayır --> D1[Bağlantı hatası göster] --> C
     D -- Evet --> E{Kimlik doğru mu?}
@@ -8,7 +8,7 @@ flowchart TD
     E -- Evet --> F[Bekleme ekranı]
     F --> G{Sınav geldi mi?}
     G -- Hayır --> F
-    G -- Evet --> H[Sınav ekranı açılır<br/>geri sayım başlar]
+    G -- Evet --> H[Sınav ekranı açılır<br/>geri sayım başlar<br/>varsa yedekteki cevaplar yüklenir]
     H --> I[Soruyu görüntüle]
     I --> J{Soru türü}
     J -- Çoktan seçmeli --> K1[Şık seç]
@@ -20,7 +20,7 @@ flowchart TD
     K1 --> L
     K2 --> L
     K6 --> L
-    L{Süre doldu mu?}
+    L{Süre doldu mu veya<br/>eğitmen bitirdi mi?}
     L -- Evet --> N[Cevapları otomatik gönder]
     L -- Hayır --> M{Öğrenci 'Bitir'e bastı mı?}
     M -- Hayır --> I
@@ -31,5 +31,6 @@ flowchart TD
     M1 -- Hayır --> N
     N --> P{Sunucu kabul etti mi?}
     P -- Hayır, ağ hatası --> P1[Tekrar dene uyarısı] --> N
+    P -- "Hayır, süre geçmiş" --> P2[Gönderim kabul edilmedi uyarısı] --> R
     P -- Evet --> Q[Teslim edildi ekranı]
     Q --> R([Bitir])

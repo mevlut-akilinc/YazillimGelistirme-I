@@ -113,6 +113,22 @@
                                               SelectedValuePath="Value" SelectedValue="{Binding ExpectedSpace}"/>
                                 </StackPanel>
                             </UniformGrid>
+
+                            <!-- Karmaşıklık ölçümü: büyüyen n'lerle çalıştırma -->
+                            <TextBlock Text="GİRDİ ŞABLONU (karmaşıklık ölçümü için)" Style="{StaticResource FieldLabel}" Margin="0,16,0,0"/>
+                            <TextBox Text="{Binding InputTemplate, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True"
+                                     FontFamily="{StaticResource CodeFont}" MinHeight="54"
+                                     ToolTip="Yer tutucular: {n}  {dizi}  {dizi:min:max}  {sirali}  {ters}  {metin}  {sayi:min:max}"/>
+                            <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                       Text="Yer tutucular: {n} sayının kendisi · {dizi} n rastgele sayı · {sirali} / {ters} sıralı n sayı · {metin} n harf · {sayi:min:max} tek sayı. Ör: {n} + Enter + {dizi}"/>
+                            <TextBlock Text="{Binding TemplatePreview}" FontFamily="{StaticResource CodeFont}" FontSize="12"
+                                       Foreground="{StaticResource SubtleTextBrush}" TextWrapping="Wrap" Margin="0,6,0,0" MaxHeight="80"/>
+
+                            <TextBlock Text="n DEĞERLERİ (virgülle, boşsa varsayılan)" Style="{StaticResource FieldLabel}" Margin="0,12,0,0"/>
+                            <TextBox Text="{Binding ComplexitySizes, UpdateSourceTrigger=PropertyChanged}" FontFamily="{StaticResource CodeFont}"
+                                     ToolTip="{Binding DefaultSizesText, StringFormat='Varsayılan: {0}'}"/>
+                            <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,0"
+                                       Text="Ölçülen, programın tamamıdır: n sayıyı okuyan kod en az O(n) zaman alır. Süre ancak büyük n'lerde ölçülebilir: ikişer katlanan ve geniş bir aralık verin (boş bırakmak önerilir: 4.000 → 1.024.000). Her çalıştırma en fazla 3 sn; yavaş kod büyük n'de durdurulur."/>
                         </StackPanel>
                     </Border>
 

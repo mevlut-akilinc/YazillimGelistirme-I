@@ -110,6 +110,7 @@ cd /d "<repo klasörü>"
 | 1 | `db/00_setup.sql` | `postgres` (bir kez) | `sinav_app` rolünü ve `sinav_db` veritabanını oluşturur |
 | 2 | `db/01_schema.sql` | `sinav_app` | Tabloları **siler ve yeniden oluşturur** (geliştirme içindir, tüm veriyi siler) |
 | 3 | `db/02_seed.sql` | `sinav_app` | Demo verisi: eğitmen, 6 öğrenci, kategoriler, 6 soru, örnek sınav |
+| — | `db/03_karmasiklik.sql` | `sinav_app` | **Sadece eski kurulumlar için:** final kolonlarını (girdi şablonu, analiz detayı) ekler, veri silmez. Yeni kurulumda gerekmez |
 
 ### 6.1 Rol ve veritabanı
 
@@ -129,6 +130,8 @@ postgres=# \q
 
 ### 6.2 Şema ve demo verisi
 
+> Kendi öğrencilerinizi SQL ile eklemeniz gerekmez: Egitmen.exe → **Öğrenciler** ekranı. Demo öğrencilerini de oradan silebilirsiniz.
+
 ```bat
 psql -U sinav_app -d sinav_db -h localhost -f db/01_schema.sql
 psql -U sinav_app -d sinav_db -h localhost -f db/02_seed.sql
@@ -136,6 +139,11 @@ psql -U sinav_app -d sinav_db -h localhost -f db/02_seed.sql
 - Her komut `sinav_app` şifresini sorar (yazarken ekranda görünmez).
 - `01` çalışırken çıkan `NOTICE: table "..." does not exist, skipping` mesajları normaldir.
 - `02`'nin son satırı `COMMIT` olmalıdır. `02` boş şemaya **bir kez** çalışır. Sıfırdan başlamak için önce `01`'i, sonra `02`'yi tekrar çalıştırın.
+- Veritabanını final öncesi kurduysanız (verinizi silmeden güncellemek için) bir kez:
+  ```bat
+  psql -U sinav_app -d sinav_db -h localhost -f db/03_karmasiklik.sql
+  ```
+  Çalıştırılmazsa Egitmen.exe soruları okurken `column q.input_template does not exist` hatası verir.
 
 `01` çalışırken `permission denied to create extension "pgcrypto"` hatası alırsanız eklentiyi bir kez süper kullanıcıyla kurup `01`'i tekrar çalıştırın:
 ```bat

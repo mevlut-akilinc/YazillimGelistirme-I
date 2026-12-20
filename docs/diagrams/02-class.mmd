@@ -66,6 +66,8 @@ classDiagram
         class GccRunner {
             +string GccPath
             +CompileAndTestAsync(code, tests) CodeRunResult
+            +CompileAsync(code) CompileResult
+            +TestAsync(program, tests) CodeRunResult
         }
     }
 
@@ -73,6 +75,17 @@ classDiagram
         class IAuthService {
             <<interface>>
             +LoginAsync(username, password) Session
+        }
+        class IStudentService {
+            <<interface>>
+            +GetAllAsync() List~User~
+            +AddAsync(students) List~string~
+            +UpdateAsync(id, name, class, password)
+            +DeleteAsync(id) bool
+        }
+        class IStudentAuthenticator {
+            <<interface>>
+            +ValidateAsync(number, password) User
         }
         class IQuestionService {
             <<interface>>
@@ -84,17 +97,40 @@ classDiagram
         class IExamService {
             <<interface>>
             +SaveAsync(Exam) Exam
+            +SaveSubmissionAsync(Submission)
+            +UpdateCodeGradingAsync(Submission)
             +GetResultsAsync(examId) List~ResultRow~
             +GetLogsAsync() List~LogEntry~
         }
         class IExamServer {
             <<interface>>
             +StartAsync(port)
-            +BroadcastExamAsync(Exam)
+            +BroadcastExamAsync(Exam, onlyOwnClass)
             +EndExamAsync(examId)
         }
+        class Grader {
+            <<static>>
+            +Grade(exam, answers, codeResults) GradeResult
+        }
+        class SubmissionGrader {
+            +GradePendingAsync(exam, submission)
+            +RegradePendingAsync(exam) RegradeSummary
+        }
+        class CodeEvaluator {
+            +EvaluateAsync(exam, answers) CodeRunResult[]
+        }
         class ComplexityAnalyzer {
-            +Measure(binary, sizes) Complexity[2]
+            +AnalyzeAsync(program, question) ComplexityAnalysis
+        }
+        class ComplexityFitter {
+            <<static>>
+            +FitTime(points) FitResult
+            +FitSpace(points) FitResult
+        }
+        class ReportBuilder {
+            <<static>>
+            +ForSubmission(exam, submission)
+            +ForExam(exam, submissions)
         }
         class InstructorShellViewModel
     }
@@ -107,6 +143,11 @@ classDiagram
             +SendProgressAsync(examId, count)
         }
         class ExamSessionViewModel
+        class AnswerBackup {
+            +Save(answers)
+            +Load() List~StudentAnswer~
+            +Delete()
+        }
         class AnswerViewModel
     }
 
@@ -116,17 +157,27 @@ classDiagram
     Exam "1" *-- "1..*" ExamQuestion
     ExamQuestion "0..*" --> "1" Question
 
+    InstructorShellViewModel ..> IAuthService
+    InstructorShellViewModel ..> IStudentService
     InstructorShellViewModel ..> IQuestionService
     InstructorShellViewModel ..> IExamService
     InstructorShellViewModel ..> IExamServer
-    IExamServer ..> IAuthService : öğrenci LOGIN
+    IExamServer ..> IStudentAuthenticator : öğrenci LOGIN
     IExamServer ..> MessageStream
     IExamServer ..> Protocol : StripForStudent
-    IExamServer ..> GccRunner : teslim sonrası puanlama
-    IExamServer ..> ComplexityAnalyzer : final
+    InstructorShellViewModel ..> ReportBuilder : raporlar
+    IExamServer ..> Grader : çoktan seçmeli, klasik
+    IExamServer ..> SubmissionGrader : kodlama, arka planda
+    SubmissionGrader ..> CodeEvaluator
+    SubmissionGrader ..> Grader
+    SubmissionGrader ..> IExamService
+    CodeEvaluator ..> GccRunner
+    CodeEvaluator ..> ComplexityAnalyzer
+    ComplexityAnalyzer ..> ComplexityFitter
 
     ExamSessionViewModel "1" *-- "1..*" AnswerViewModel
     ExamSessionViewModel ..> IExamClient
+    ExamSessionViewModel ..> AnswerBackup
     AnswerViewModel ..> GccRunner : Derle ve test et
     IExamClient ..> MessageStream
     AnswerViewModel ..> StudentAnswer

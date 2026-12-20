@@ -37,6 +37,7 @@ public class QuestionEditorViewModel : ObservableObject
     private readonly int _id;
     private QuestionType _type = QuestionType.CoktanSecmeli;
     private string _category = "", _text = "", _expectedAnswer = "", _starterCode = "", _error = "";
+    private string _inputTemplate = "", _complexitySizes = "";
     private int _points = 10;
     private Complexity _expectedTime = Complexity.ON, _expectedSpace = Complexity.O1;
 
@@ -56,6 +57,8 @@ public class QuestionEditorViewModel : ObservableObject
             _starterCode = existing.StarterCode ?? "";
             _expectedTime = existing.ExpectedTimeComplexity ?? Complexity.ON;
             _expectedSpace = existing.ExpectedSpaceComplexity ?? Complexity.O1;
+            _inputTemplate = existing.InputTemplate ?? "";
+            _complexitySizes = existing.ComplexitySizes ?? "";
             foreach (var o in existing.Options)
                 Options.Add(new OptionEditItem { Id = o.Id, Label = o.Label, Text = o.Text, IsCorrect = o.IsCorrect });
             foreach (var t in existing.TestCases)
@@ -113,6 +116,29 @@ public class QuestionEditorViewModel : ObservableObject
     public string StarterCode { get => _starterCode; set => SetProperty(ref _starterCode, value); }
     public Complexity ExpectedTime { get => _expectedTime; set => SetProperty(ref _expectedTime, value); }
     public Complexity ExpectedSpace { get => _expectedSpace; set => SetProperty(ref _expectedSpace, value); }
+
+    /// <summary>Karmaşıklık analizi girdi şablonu. Boşsa karmaşıklık ölçülmez, puanın tamamı testlerden gelir.</summary>
+    public string InputTemplate
+    {
+        get => _inputTemplate;
+        set { if (SetProperty(ref _inputTemplate, value)) OnPropertyChanged(nameof(TemplatePreview)); }
+    }
+
+    /// <summary>Denenecek n değerleri ("10000,20000,…"). Boşsa varsayılan liste.</summary>
+    public string ComplexitySizes { get => _complexitySizes; set => SetProperty(ref _complexitySizes, value); }
+
+    public string DefaultSizesText => string.Join(",", Shared.Code.InputTemplate.DefaultSizes);
+
+    /// <summary>Şablonun n = 5 için ürettiği girdi (eğitmen ne yazdığını görsün) veya hata mesajı.</summary>
+    public string TemplatePreview
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(InputTemplate)) return "Şablon boş: karmaşıklık ölçülmez, kodlama puanının tamamı testlerden gelir.";
+            var err = Shared.Code.InputTemplate.Validate(InputTemplate);
+            return err ?? "n = 5 için örnek girdi:\n" + Shared.Code.InputTemplate.Expand(InputTemplate, 5);
+        }
+    }
     public string Error { get => _error; set => SetProperty(ref _error, value); }
 
     public ObservableCollection<OptionEditItem> Options { get; } = new();
@@ -156,6 +182,8 @@ public class QuestionEditorViewModel : ObservableObject
                 break;
             case QuestionType.Kodlama:
                 if (TestCases.Any(t => string.IsNullOrWhiteSpace(t.ExpectedOutput))) return "Her test senaryosunun beklenen çıktısı olmalı.";
+                if (Shared.Code.InputTemplate.Validate(InputTemplate) is string templateError) return "Girdi şablonu: " + templateError;
+                if (Shared.Code.InputTemplate.ValidateSizes(ComplexitySizes) is string sizesError) return "n değerleri: " + sizesError;
                 break;
         }
         return null;
@@ -182,7 +210,9 @@ public class QuestionEditorViewModel : ObservableObject
                 : new(),
             ExpectedTimeComplexity = IsCoding ? ExpectedTime : null,
             ExpectedSpaceComplexity = IsCoding ? ExpectedSpace : null,
-            StarterCode = IsCoding ? StarterCode : null
+            StarterCode = IsCoding ? StarterCode : null,
+            InputTemplate = IsCoding && !string.IsNullOrWhiteSpace(InputTemplate) ? InputTemplate.Trim() : null,
+            ComplexitySizes = IsCoding && !string.IsNullOrWhiteSpace(ComplexitySizes) ? ComplexitySizes.Trim() : null
         };
         CloseRequested?.Invoke(true);
     }

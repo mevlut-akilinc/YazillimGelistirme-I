@@ -31,7 +31,7 @@ public class StudentShellViewModel : ObservableObject
 
     private void OnExamReceived(object? sender, Exam exam)
     {
-        var vm = new ExamSessionViewModel(exam);
+        var vm = new ExamSessionViewModel(exam, Session.User.StudentNumber ?? Session.User.Username);
         vm.Submitted += result => CurrentPage = new SubmittedViewModel(exam, result);
         CurrentPage = vm;
     }
@@ -66,7 +66,7 @@ public class StudentLobbyViewModel : ObservableObject
     public string Greeting => $"Merhaba {Session.User.FullName}";
 }
 
-public record SubmitSummary(DateTime SubmittedAt, int Answered, int Total, bool AutoSubmitted);
+public record SubmitSummary(DateTime SubmittedAt, int Answered, int Total, SubmitReason Reason);
 
 public class SubmittedViewModel : ObservableObject
 {
@@ -80,5 +80,10 @@ public class SubmittedViewModel : ObservableObject
     public SubmitSummary Summary { get; }
     public string Detail => $"{Summary.Total} sorudan {Summary.Answered} tanesini cevapladınız.";
     public string When => "Teslim zamanı: " + Summary.SubmittedAt.ToString("dd.MM.yyyy HH:mm:ss");
-    public string Reason => Summary.AutoSubmitted ? "Süre dolduğu için cevaplarınız otomatik gönderildi." : "Cevaplarınız eğitmen bilgisayarına iletildi.";
+    public string Reason => Summary.Reason switch
+    {
+        SubmitReason.SureDoldu => "Süre dolduğu için cevaplarınız otomatik gönderildi.",
+        SubmitReason.EgitmenBitirdi => "Eğitmen sınavı bitirdiği için cevaplarınız otomatik gönderildi.",
+        _ => "Cevaplarınız eğitmen bilgisayarına iletildi."
+    };
 }

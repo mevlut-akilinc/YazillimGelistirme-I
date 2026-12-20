@@ -17,6 +17,7 @@ public class InstructorShellViewModel : ObservableObject
 
         Dashboard = new DashboardViewModel(Navigate);
         QuestionBank = new QuestionBankViewModel();
+        Students = new StudentsViewModel();
         ExamBuilder = new ExamBuilderViewModel(OnExamReadyToDistribute);
         LiveExam = new LiveExamViewModel();
         Results = new ResultsViewModel();
@@ -32,6 +33,7 @@ public class InstructorShellViewModel : ObservableObject
 
     public DashboardViewModel Dashboard { get; }
     public QuestionBankViewModel QuestionBank { get; }
+    public StudentsViewModel Students { get; }
     public ExamBuilderViewModel ExamBuilder { get; }
     public LiveExamViewModel LiveExam { get; }
     public ResultsViewModel Results { get; }
@@ -52,6 +54,7 @@ public class InstructorShellViewModel : ObservableObject
         CurrentPage = key switch
         {
             "questions" => QuestionBank,
+            "students" => Students,
             "builder" => ExamBuilder,
             "live" => LiveExam,
             "results" => Results,
