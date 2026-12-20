@@ -28,7 +28,7 @@ public class QuestionBankViewModel : ObservableObject, IPageLifecycle
         EditCommand = new AsyncRelayCommand(p => EditAsync(p as Question ?? Selected), p => (p as Question ?? Selected) is not null);
         DeleteCommand = new AsyncRelayCommand(p => DeleteAsync(p as Question ?? Selected), p => (p as Question ?? Selected) is not null);
 
-        _ = OnNavigatedToAsync();
+        OnNavigatedToAsync().ShowErrors("Soru bankası yüklenemedi");
     }
 
     public ObservableCollection<Question> Questions { get; } = new();

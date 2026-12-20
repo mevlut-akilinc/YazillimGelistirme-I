@@ -30,7 +30,7 @@ public class LogsViewModel : ObservableObject, IPageLifecycle
 
         RefreshCommand = new AsyncRelayCommand(OnNavigatedToAsync);
         ExportCommand = new RelayCommand(Export);
-        _ = OnNavigatedToAsync();
+        OnNavigatedToAsync().ShowErrors("Loglar yüklenemedi");
     }
 
     public ObservableCollection<LogEntry> Logs { get; } = new();

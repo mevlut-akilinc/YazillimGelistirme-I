@@ -14,7 +14,7 @@ public class DashboardViewModel : ObservableObject, IPageLifecycle
     public DashboardViewModel(Action<string> navigate)
     {
         GoCommand = new RelayCommand(p => navigate(p as string ?? "dashboard"));
-        _ = OnNavigatedToAsync();
+        OnNavigatedToAsync().ShowErrors("Ana sayfa yüklenemedi");
     }
 
     public int QuestionCount { get => _questionCount; set => SetProperty(ref _questionCount, value); }

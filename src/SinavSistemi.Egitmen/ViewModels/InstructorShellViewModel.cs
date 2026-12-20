@@ -62,7 +62,7 @@ public class InstructorShellViewModel : ObservableObject
             _ => Dashboard
         };
         CurrentKey = key;
-        if (CurrentPage is IPageLifecycle page) _ = page.OnNavigatedToAsync();
+        if (CurrentPage is IPageLifecycle page) page.OnNavigatedToAsync().ShowErrors("Sayfa yüklenemedi");
     }
 
     private void OnExamReadyToDistribute(Exam exam)
