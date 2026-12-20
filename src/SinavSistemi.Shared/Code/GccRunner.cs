@@ -46,6 +46,7 @@ public class GccRunner
     {
         var dir = Path.Combine(Path.GetTempPath(), "SinavSistemi", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
+        await LowerIntegrityAsync(dir);
         var src = Path.Combine(dir, "main.c");
         var exe = Path.Combine(dir, "main.exe");
         bool keep = false;
@@ -79,6 +80,16 @@ public class GccRunner
         }
     }
 
+    /// <summary>
+    /// Klasörü "düşük bütünlük" düzeyine alır. İçinde derlenen program da bu düzeyde çalışır: kendi klasörü dışında
+    /// hiçbir dosyayı değiştiremez veya silemez (okumayı engellemez).
+    /// </summary>
+    private static async Task LowerIntegrityAsync(string dir)
+    {
+        var icacls = Path.Combine(Environment.SystemDirectory, "icacls.exe");
+        await ProcessRunner.RunAsync(icacls, $"\"{dir}\" /setintegritylevel (OI)(CI)L", null, TimeSpan.FromSeconds(5));
+    }
+
     /// <summary>Derlenmiş programı her test case'in girdisiyle çalıştırıp çıktıyı karşılaştırır.</summary>
     public async Task<CodeRunResult> TestAsync(CompiledProgram program, IReadOnlyList<TestCase> tests)
     {
@@ -89,19 +100,49 @@ public class GccRunner
             var run = await program.RunAsync(t.Input, RunTimeout);
             bool ok = run.Finished && Normalize(run.StdOut) == Normalize(t.ExpectedOutput);
             if (ok) passed++;
-            details.Add(run.TimedOut ? $"Test {i}: süre aşımı"
-                : run.OutputTooLarge ? $"Test {i}: çok fazla çıktı"
-                : ok ? $"Test {i}: geçti"
-                : $"Test {i}: yanlış çıktı");
+            var status = run.TimedOut ? "süre aşımı"
+                : run.OutputTooLarge ? "çok fazla çıktı"
+                : ok ? "geçti"
+                : "yanlış çıktı";
+            details.Add($"Test {i}: {status}\n{DescribeOutputs(t.ExpectedOutput, run.StdOut)}");
         }
 
         return new CodeRunResult
         {
             Compiled = true,
-            CompilerOutput = string.Join("\n", details),
+            CompilerOutput = string.Join("\n\n", details),
             PassedTests = passed,
             TotalTests = tests.Count
         };
+    }
+
+    private const int MaxShownChars = 1000;
+    private const int MaxShownLines = 20;
+
+    /// <summary>Beklenen çıktı ile programın çıktısı alt alta. Biri çok satırlıysa ikisi de ayrı satırlardan başlar.</summary>
+    private static string DescribeOutputs(string expected, string actual)
+    {
+        expected = Shorten(expected);
+        actual = Shorten(actual);
+        var start = expected.Contains('\n') || actual.Contains('\n') ? "\n    " : " ";
+        return $"  Beklenen çıktı:{start}{expected.Replace("\n", "\n    ")}\n"
+             + $"  Kodun çıktısı :{start}{actual.Replace("\n", "\n    ")}";
+    }
+
+    /// <summary>
+    /// Çıktıyı ekranda ve veritabanında saklanabilir hale getirir: program MB'larca yazı veya PostgreSQL'in metin olarak
+    /// kabul etmediği NUL karakteri yazdırabilir. Yalnızca gösterim içindir, karşılaştırma tam çıktıyla yapılır.
+    /// </summary>
+    private static string Shorten(string s)
+    {
+        bool cut = s.Length > MaxShownChars;
+        if (cut) s = s[..(char.IsHighSurrogate(s[MaxShownChars - 1]) ? MaxShownChars - 1 : MaxShownChars)];
+
+        var lines = Normalize(s).Split('\n');
+        if (lines.Length > MaxShownLines) (lines, cut) = (lines[..MaxShownLines], true);
+
+        var text = string.Concat(string.Join("\n", lines).Select(c => char.IsControl(c) && c is not ('\n' or '\t') ? '\uFFFD' : c));
+        return cut ? text + " … (kısaltıldı)" : text.Length == 0 ? "(boş)" : text;
     }
 
     /// <summary>Satır sonu ve sondaki boşluk farklarını yok say.</summary>
@@ -147,7 +188,7 @@ public sealed class CompiledProgram : IDisposable
     public string Directory { get; }
     public string ExePath { get; }
 
-    public Task<ProgramRun> RunAsync(string? stdin, TimeSpan timeout) => ProcessRunner.RunAsync(ExePath, "", stdin, timeout);
+    public Task<ProgramRun> RunAsync(string? stdin, TimeSpan timeout) => ProcessRunner.RunAsync(ExePath, "", stdin, timeout, untrustedIn: Directory);
 
     public void Dispose() => TryDeleteDirectory(Directory);
 
@@ -162,24 +203,35 @@ public sealed class CompiledProgram : IDisposable
 ///  - Süre sınırı stdin yazılırken de geçerlidir (girdiyi hiç okumayan program yazmayı sonsuza kadar kilitleyemez).
 ///  - Çıktı en fazla <see cref="MaxOutputChars"/> karakter okunur; aşılırsa program durdurulur
 ///    (sonsuz döngüde printf eğitmen bilgisayarının belleğini dolduramaz).
+///  - Öğrenci programı <see cref="ProcessLimits"/> ile sınırlanır: alt süreç açamaz, bellek sınırı vardır.
 /// </summary>
 internal static class ProcessRunner
 {
     public const int MaxOutputChars = 16_000_000;   // ~32 MB; sıralama gibi n sayı yazdıran programlar büyük n'de MB'larca çıktı üretir
 
-    public static async Task<ProgramRun> RunAsync(string file, string args, string? stdin, TimeSpan timeout)
+    /// <summary>main.c UTF-8 yazılır, program da UTF-8 yazar. Belirtilmezse Windows'un kod sayfası kullanılır ve Türkçe çıktı yanlış sayılır.</summary>
+    private static readonly Encoding Utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+
+    /// <param name="untrustedIn">Dolu ise çalıştırılan öğrenci programıdır: sınırlar uygulanır ve bu klasörde çalışır. gcc için boş (gcc alt süreç açar).</param>
+    public static async Task<ProgramRun> RunAsync(string file, string args, string? stdin, TimeSpan timeout,
+                                                    string? untrustedIn = null)
     {
         var psi = new ProcessStartInfo(file, args)
         {
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
+            StandardInputEncoding = Utf8,
+            StandardOutputEncoding = Utf8,
+            StandardErrorEncoding = Utf8,
             UseShellExecute = false,
-            CreateNoWindow = true
+            CreateNoWindow = true,
+            WorkingDirectory = untrustedIn ?? ""
         };
 
         var sw = Stopwatch.StartNew();
         using var p = Process.Start(psi) ?? throw new InvalidOperationException(file + " başlatılamadı");
+        using var limits = untrustedIn is null ? null : ProcessLimits.Apply(p);
         using var cts = new CancellationTokenSource(timeout);
 
         bool tooLarge = false;

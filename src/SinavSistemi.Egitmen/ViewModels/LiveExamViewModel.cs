@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Windows.Input;
 using System.Windows.Threading;
+using SinavSistemi.Egitmen.Core;
 using SinavSistemi.Shared.Core;
 using SinavSistemi.Shared.Models;
 using SinavSistemi.Egitmen.Services;
@@ -53,6 +54,9 @@ public class LiveExamViewModel : ObservableObject, IPageLifecycle
 
     public bool IsServerRunning => _server.IsRunning;
     public string ServerAddress => _server.IsRunning ? $"{_server.LocalAddress}:{_server.Port}" : "Sunucu kapalı";
+    /// <summary>Boşsa gösterilmez.</summary>
+    public string OtherAddressesText => _server.IsRunning && _server.OtherAddresses.Count > 0
+        ? "Bağlanamayan olursa: " + string.Join(", ", _server.OtherAddresses) : "";
     public int Port { get => _port; set => SetProperty(ref _port, value); }
     public string RemainingTime { get => _remaining; private set => SetProperty(ref _remaining, value); }
 
@@ -91,6 +95,7 @@ public class LiveExamViewModel : ObservableObject, IPageLifecycle
         }
         OnPropertyChanged(nameof(IsServerRunning));
         OnPropertyChanged(nameof(ServerAddress));
+        OnPropertyChanged(nameof(OtherAddressesText));
     }
 
     private async Task StopServerAsync()
@@ -100,6 +105,7 @@ public class LiveExamViewModel : ObservableObject, IPageLifecycle
         RefreshCounts();
         OnPropertyChanged(nameof(IsServerRunning));
         OnPropertyChanged(nameof(ServerAddress));
+        OnPropertyChanged(nameof(OtherAddressesText));
     }
 
     private async Task DistributeAsync()
@@ -108,9 +114,22 @@ public class LiveExamViewModel : ObservableObject, IPageLifecycle
         if (!Dialogs.Confirm($"\"{SelectedExam.Title}\" {ConnectedCount} öğrenciye gönderilecek ve {SelectedExam.DurationMinutes} dakikalık süre başlayacak. Devam edilsin mi?"))
             return;
 
+        // Evet: herkese, Hayır: yalnızca sınavın sınıfına, İptal: hiç gönderme
+        bool onlyOwnClass = false;
+        var others = Students.Where(s => s.State != ClientState.BaglantiKoptu && !ClassNames.Matches(SelectedExam.ClassName, s.ClassName)).ToList();
+        if (others.Count > 0)
+        {
+            var names = string.Join("\n", others.Take(10).Select(s => $"{s.StudentNumber} · {s.FullName} ({(string.IsNullOrEmpty(s.ClassName) ? "sınıfı yok" : s.ClassName)})"));
+            if (others.Count > 10) names += $"\n… ve {others.Count - 10} öğrenci daha";
+            var answer = Dialogs.YesNoCancel(
+                $"Sınav {SelectedExam.ClassName} sınıfı için hazırlanmış, ama {others.Count} öğrenci başka sınıfta kayıtlı:\n\n{names}\n\nOnlara da gönderilsin mi?\nHayır derseniz yalnızca {SelectedExam.ClassName} sınıfı alır.", "Farklı sınıf");
+            if (answer is null) return;
+            onlyOwnClass = answer == false;
+        }
+
         SelectedExam.StartedAt = DateTime.Now;
         SelectedExam.Status = ExamStatus.Yayinda;
-        await _server.BroadcastExamAsync(SelectedExam);
+        await _server.BroadcastExamAsync(SelectedExam, onlyOwnClass);
         ActiveExam = SelectedExam;
         _clock.Start();
         Tick();

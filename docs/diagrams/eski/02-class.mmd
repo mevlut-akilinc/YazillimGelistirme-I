@@ -1,0 +1,183 @@
+classDiagram
+    direction LR
+
+    namespace SinavSistemi_Shared {
+        class User {
+            +int Id
+            +string Username
+            +string FullName
+            +UserRole Role
+            +string StudentNumber
+            +string ClassName
+        }
+        class Session {
+            +User User
+            +string Token
+        }
+        class Question {
+            +int Id
+            +QuestionType Type
+            +string Category
+            +string Text
+            +int DefaultPoints
+            +string ExpectedAnswer
+            +Complexity ExpectedTimeComplexity
+            +Complexity ExpectedSpaceComplexity
+        }
+        class QuestionOption {
+            +string Label
+            +string Text
+            +bool IsCorrect
+        }
+        class TestCase {
+            +string Input
+            +string ExpectedOutput
+            +bool IsHidden
+        }
+        class Exam {
+            +int Id
+            +string Title
+            +int DurationMinutes
+            +DateTime StartedAt
+            +double TestCaseWeight
+            +double ComplexityWeight
+            +EndsAt() DateTime
+        }
+        class ExamQuestion {
+            +int Order
+            +int Points
+        }
+        class StudentAnswer {
+            +int QuestionId
+            +int SelectedOptionId
+            +string Text
+            +string Code
+        }
+        class Protocol {
+            <<static>>
+            +Serialize(type, payload, token) string
+            +Parse(line) Envelope
+            +StripForStudent(Exam) Exam
+        }
+        class MessageStream {
+            +SendAsync(type, payload, token)
+            +ReadAsync() Envelope
+        }
+        class GccRunner {
+            +string GccPath
+            +CompileAndTestAsync(code, tests) CodeRunResult
+            +CompileAsync(code) CompileResult
+            +TestAsync(program, tests) CodeRunResult
+        }
+    }
+
+    namespace Egitmen_exe {
+        class IAuthService {
+            <<interface>>
+            +LoginAsync(username, password) Session
+        }
+        class IStudentService {
+            <<interface>>
+            +GetAllAsync() List~User~
+            +AddAsync(students) List~string~
+            +UpdateAsync(id, name, class, password)
+            +DeleteAsync(id) bool
+        }
+        class IStudentAuthenticator {
+            <<interface>>
+            +ValidateAsync(number, password) User
+        }
+        class IQuestionService {
+            <<interface>>
+            +GetAllAsync() List~Question~
+            +AddAsync(Question)
+            +UpdateAsync(Question)
+            +DeleteAsync(id)
+        }
+        class IExamService {
+            <<interface>>
+            +SaveAsync(Exam) Exam
+            +SaveSubmissionAsync(Submission)
+            +UpdateCodeGradingAsync(Submission)
+            +GetResultsAsync(examId) List~ResultRow~
+            +GetLogsAsync() List~LogEntry~
+        }
+        class IExamServer {
+            <<interface>>
+            +StartAsync(port)
+            +BroadcastExamAsync(Exam, onlyOwnClass)
+            +EndExamAsync(examId)
+        }
+        class Grader {
+            <<static>>
+            +Grade(exam, answers, codeResults) GradeResult
+        }
+        class SubmissionGrader {
+            +GradePendingAsync(exam, submission)
+            +RegradePendingAsync(exam) RegradeSummary
+        }
+        class CodeEvaluator {
+            +EvaluateAsync(exam, answers) CodeRunResult[]
+        }
+        class ComplexityAnalyzer {
+            +AnalyzeAsync(program, question) ComplexityAnalysis
+        }
+        class ComplexityFitter {
+            <<static>>
+            +FitTime(points) FitResult
+            +FitSpace(points) FitResult
+        }
+        class ReportBuilder {
+            <<static>>
+            +ForSubmission(exam, submission)
+            +ForExam(exam, submissions)
+        }
+        class InstructorShellViewModel
+    }
+
+    namespace Ogrenci_exe {
+        class IExamClient {
+            <<interface>>
+            +LoginAsync(ip, port, no, password) LoginResult
+            +SubmitAsync(examId, answers) SubmitResult
+            +SendProgressAsync(examId, count)
+        }
+        class ExamSessionViewModel
+        class AnswerBackup {
+            +Save(answers)
+            +Load() List~StudentAnswer~
+            +Delete()
+        }
+        class AnswerViewModel
+    }
+
+    Session --> User
+    Question "1" *-- "0..*" QuestionOption
+    Question "1" *-- "0..*" TestCase
+    Exam "1" *-- "1..*" ExamQuestion
+    ExamQuestion "0..*" --> "1" Question
+
+    InstructorShellViewModel ..> IAuthService
+    InstructorShellViewModel ..> IStudentService
+    InstructorShellViewModel ..> IQuestionService
+    InstructorShellViewModel ..> IExamService
+    InstructorShellViewModel ..> IExamServer
+    IExamServer ..> IStudentAuthenticator : öğrenci LOGIN
+    IExamServer ..> MessageStream
+    IExamServer ..> Protocol : StripForStudent
+    InstructorShellViewModel ..> ReportBuilder : raporlar
+    IExamServer ..> Grader : çoktan seçmeli, klasik
+    IExamServer ..> SubmissionGrader : kodlama, arka planda
+    SubmissionGrader ..> CodeEvaluator
+    SubmissionGrader ..> Grader
+    SubmissionGrader ..> IExamService
+    CodeEvaluator ..> GccRunner
+    CodeEvaluator ..> ComplexityAnalyzer
+    ComplexityAnalyzer ..> ComplexityFitter
+
+    ExamSessionViewModel "1" *-- "1..*" AnswerViewModel
+    ExamSessionViewModel ..> IExamClient
+    ExamSessionViewModel ..> AnswerBackup
+    AnswerViewModel ..> GccRunner : Derle ve test et
+    IExamClient ..> MessageStream
+    AnswerViewModel ..> StudentAnswer

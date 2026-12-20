@@ -27,6 +27,25 @@ public interface IStudentAuthenticator
     Task<User?> ValidateAsync(string studentNumber, string password);
 }
 
+/// <summary>Eklenecek öğrenci. Password düz metindir; yalnızca hash'i saklanır.</summary>
+public record NewStudent(string Number, string FullName, string ClassName, string Password);
+
+/// <summary>Öğrenci hesaplarının yönetimi (Öğrenciler ekranı).</summary>
+public interface IStudentService
+{
+    Task<IReadOnlyList<User>> GetAllAsync();
+
+    /// <summary>Zaten kayıtlı numaralar atlanır, mevcut hesaplar değişmez.</summary>
+    /// <returns>Eklenen öğrenci numaraları.</returns>
+    Task<IReadOnlyList<string>> AddAsync(IReadOnlyList<NewStudent> students);
+
+    /// <param name="newPassword">Boşsa şifre değişmez.</param>
+    Task UpdateAsync(int id, string fullName, string className, string? newPassword);
+
+    /// <returns>Öğrencinin teslimi varsa silinmez, false döner (sonuçlar bozulmasın).</returns>
+    Task<bool> DeleteAsync(int id);
+}
+
 /// <summary>Soru bankası CRUD + kategoriler (PostgreSQL).</summary>
 public interface IQuestionService
 {
@@ -50,6 +69,9 @@ public interface IExamService
     /// ve CodeResult'u olan her cevap için code_results satırı. submission.Id dolu olmalı. Tek transaction.
     /// </summary>
     Task UpdateCodeGradingAsync(Submission submission);
+
+    /// <summary>Sınavın tüm teslimleri: öğrenci, cevaplar, kayıtlı puanlar ve kodlama sonuçları (rapor ve yeniden değerlendirme için).</summary>
+    Task<IReadOnlyList<Submission>> GetSubmissionsAsync(int examId);
 
     Task<IReadOnlyList<ResultRow>> GetResultsAsync(int examId);
     Task<IReadOnlyList<LogEntry>> GetLogsAsync(int? examId = null);
@@ -78,11 +100,16 @@ public interface IExamServer
 {
     bool IsRunning { get; }
     string LocalAddress { get; }
+
+    /// <summary>LocalAddress'e ulaşılamazsa denenebilecek diğer adresler (etkin nokta, VPN, ikinci ağ).</summary>
+    IReadOnlyList<string> OtherAddresses { get; }
     int Port { get; }
 
     Task StartAsync(int port);
     Task StopAsync();
-    Task BroadcastExamAsync(Exam exam);
+
+    /// <param name="onlyOwnClass">true ise sınav, sınıfı sınavınkiyle eşleşmeyen öğrencilere gönderilmez (sonradan bağlananlar dahil).</param>
+    Task BroadcastExamAsync(Exam exam, bool onlyOwnClass = false);
     Task EndExamAsync(int examId);
 
     event EventHandler<ConnectedStudent>? StudentConnected;

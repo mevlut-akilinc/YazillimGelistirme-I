@@ -18,6 +18,7 @@ public class ConnectedStudent : ObservableObject
 
     public string StudentNumber { get; set; } = "";
     public string FullName { get; set; } = "";
+    public string? ClassName { get; set; }
     public string IpAddress { get; set; } = "";
     public DateTime ConnectedAt { get; set; }
 
@@ -47,7 +48,11 @@ public class ResultRow
     public string FullName { get; set; } = "";
     public string ClassName { get; set; } = "";
     public int CorrectCount { get; set; }
+    /// <summary>Sınavdaki tüm sorular (bekleyenler dahil).</summary>
     public int TotalQuestions { get; set; }
+    /// <summary>Henüz puanlanmamış kodlama soruları. 0'dan büyükse Score geçicidir.</summary>
+    public int PendingCount { get; set; }
+    public string StatusText => PendingCount == 0 ? "Tamamlandı" : $"{PendingCount} soru bekliyor";
     public double Score { get; set; }
     public DateTime SubmittedAt { get; set; }
     // Final: kodlama sonuçları

@@ -13,8 +13,9 @@ sequenceDiagram
     C->>S: Bağlan + LOGIN
     S-->>EU: StudentConnected (canlı liste)
     E->>EU: Sınavı seç → Dağıt
+    EU-->>E: Başka sınıftan öğrenci varsa sor
     EU->>S: BroadcastExamAsync(exam)
-    S->>DB: UPDATE exams SET status='YAYINDA', started_at=now()
+    S->>DB: UPDATE exams SET status='Yayinda', started_at=now()
     par Tüm bağlı öğrencilere eş zamanlı
         S->>C: EXAM {StripForStudent: cevap anahtarı ve gizli testler hariç}
     end
@@ -30,14 +31,15 @@ sequenceDiagram
     end
     O->>C: Sınavı bitir ve gönder
     C->>S: SUBMIT {examId, cevaplar}
-    S->>S: now() <= bitiş zamanı mı?
+    S->>S: şimdi <= bitiş + 15 sn mi?
     alt Süre içinde
         S->>S: Cevap anahtarı ile puanla (ÇS, klasik)
-        S->>S: Kodlama: gcc ile TÜM testler + karmaşıklık ölçümü (kuyrukta)
         S->>DB: INSERT submissions, answers
         S->>DB: INSERT log "teslim etti" (tarih-saat, IP)
         S-->>C: SUBMIT_OK
         C-->>O: "Sınav teslim edildi"
+        S->>S: Arka planda kodlama: gcc ile TÜM testler + karmaşıklık ölçümü
+        S->>DB: submissions, answers, code_results güncelle
     else Süre doldu
         S->>DB: INSERT log "geç gönderim reddedildi"
         S-->>C: SUBMIT_REJECTED

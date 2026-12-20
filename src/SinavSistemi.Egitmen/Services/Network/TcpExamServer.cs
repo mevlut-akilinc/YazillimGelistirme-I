@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Windows;
 using Npgsql;
+using SinavSistemi.Egitmen.Core;
 using SinavSistemi.Egitmen.Grading;
 using SinavSistemi.Shared.Converters;
 using SinavSistemi.Shared.Models;
@@ -21,8 +22,8 @@ namespace SinavSistemi.Egitmen.Services.Network;
 ///   3. BroadcastExamAsync → sınav cevapları ayıklanarak (StripForStudent) bağlı herkese gider.
 ///   4. Submit → süre kontrolü (+ SubmitGracePeriod) → Grader → IExamService.SaveSubmissionAsync → SubmitOk.
 ///      Kodlama soruları bu ilk puanlamada "beklemede" kalır; öğrenciye hemen SubmitOk gider (istemci en fazla
-///      15 sn bekler, derleme + testler bu süreyi aşabilir). Ardından arka planda CodeEvaluator tüm testleri
-///      (gizliler dahil) çalıştırır, Grader yeniden puanlar ve IExamService.UpdateCodeGradingAsync kaydeder.
+///      15 sn bekler, derleme + testler bu süreyi aşabilir). Ardından arka planda SubmissionGrader kodları tüm
+///      testlerle (gizliler dahil) değerlendirir, yeniden puanlar ve kaydeder.
 ///   5. EndExamAsync → herkese ExamEnded; öğrenci ekranları cevapları otomatik gönderir, ek süre içinde kabul edilir.
 ///
 /// Thread'ler: ağ işleri arka plan thread'lerinde yürür. Arayüzün gördüğü her şey
@@ -34,7 +35,7 @@ public sealed class TcpExamServer : IExamServer
 
     private readonly IStudentAuthenticator _auth;
     private readonly IExamService _exams;
-    private readonly CodeEvaluator _evaluator;
+    private readonly SubmissionGrader _submissionGrader;
 
     private TcpListener? _listener;
     private CancellationTokenSource? _cts;
@@ -50,17 +51,19 @@ public sealed class TcpExamServer : IExamServer
     private Exam? _activeExam;           // cevaplı tam hali (puanlama için)
     private Exam? _studentCopy;          // öğrenciye giden, cevapları ayıklanmış hali
     private DateTime? _endedAt;          // eğitmen bitirdiyse
+    private bool _onlyOwnClass;          // sınav yalnızca kendi sınıfına mı gönderiliyor
     private readonly HashSet<string> _submitted = new();
 
-    public TcpExamServer(IStudentAuthenticator auth, IExamService exams, CodeEvaluator evaluator)
+    public TcpExamServer(IStudentAuthenticator auth, IExamService exams, SubmissionGrader submissionGrader)
     {
         _auth = auth;
         _exams = exams;
-        _evaluator = evaluator;
+        _submissionGrader = submissionGrader;
     }
 
     public bool IsRunning { get; private set; }
     public string LocalAddress { get; private set; } = "127.0.0.1";
+    public IReadOnlyList<string> OtherAddresses { get; private set; } = [];
     public int Port { get; private set; }
 
     public event EventHandler<ConnectedStudent>? StudentConnected;
@@ -79,7 +82,9 @@ public sealed class TcpExamServer : IExamServer
         _listener = listener;
         _cts = new CancellationTokenSource();
         Port = port;
-        LocalAddress = NetworkInfo.GetLanAddress();
+        var addresses = NetworkInfo.GetAddresses();
+        LocalAddress = addresses.FirstOrDefault() ?? "127.0.0.1";
+        OtherAddresses = addresses.Skip(1).ToList();
         IsRunning = true;
 
         _ = AcceptLoopAsync(listener, _cts.Token);
@@ -251,6 +256,7 @@ public sealed class TcpExamServer : IExamServer
             {
                 reconnect = true;
                 row.IpAddress = ip;
+                row.ClassName = user.ClassName;
                 row.State = ClientState.Bagli;
                 conn.Row = row;
                 StudentChanged?.Invoke(this, row);
@@ -259,7 +265,7 @@ public sealed class TcpExamServer : IExamServer
             {
                 row = new ConnectedStudent
                 {
-                    StudentNumber = number, FullName = user.FullName, IpAddress = ip,
+                    StudentNumber = number, FullName = user.FullName, ClassName = user.ClassName, IpAddress = ip,
                     ConnectedAt = DateTime.Now, State = ClientState.Bagli
                 };
                 _rows[number] = row;
@@ -275,7 +281,11 @@ public sealed class TcpExamServer : IExamServer
 
         // Sınav sürüyorsa hemen gönder. (Tam bu arada dağıtım yapılırsa sınav iki kez gidebilir;
         // istemci aynı sınavı ikinci kez açmaz.)
-        if (GetOpenExam() is { } open) await SendExamAsync(conn, open.Copy, open.EndsAt);
+        if (GetOpenExam() is { } open)
+        {
+            if (open.OnlyOwnClass && !ClassNames.Matches(open.Copy.ClassName, user.ClassName)) LogOtherClass(conn, open.Copy);
+            else await SendExamAsync(conn, open.Copy, open.EndsAt);
+        }
 
         return conn;
     }
@@ -299,7 +309,7 @@ public sealed class TcpExamServer : IExamServer
 
     // ------------------------------------------------------------------ sınav dağıtma / bitirme
 
-    public async Task BroadcastExamAsync(Exam exam)
+    public async Task BroadcastExamAsync(Exam exam, bool onlyOwnClass = false)
     {
         // Veritabanı işleri önce: biri başarısız olursa sınav hiç dağıtılmamış olur (yarım durum kalmaz).
         // Daha önce teslim etmiş olanlar (ör. Egitmen.exe yeniden başlatıldıysa) DB'den alınır;
@@ -313,6 +323,7 @@ public sealed class TcpExamServer : IExamServer
         {
             _activeExam = exam;
             _studentCopy = copy = Protocol.StripForStudent(exam);
+            _onlyOwnClass = onlyOwnClass;
             _endedAt = null;
             _submitted.Clear();
             _submitted.UnionWith(submittedBefore);
@@ -320,6 +331,11 @@ public sealed class TcpExamServer : IExamServer
 
         // Bağlı olup bu sınavı zaten teslim etmiş öğrenciye sınav gönderilmez (teslimi nasılsa reddedilirdi)
         var online = _online.Values.Where(c => c.IsReady).ToList();
+        if (onlyOwnClass)
+        {
+            foreach (var c in online.Where(c => !ClassNames.Matches(exam.ClassName, c.User.ClassName))) LogOtherClass(c, exam);
+            online.RemoveAll(c => !ClassNames.Matches(exam.ClassName, c.User.ClassName));
+        }
         var targets = online.Where(c => !submittedBefore.Contains(c.Number)).ToList();
         foreach (var c in online.Except(targets))
         {
@@ -364,15 +380,18 @@ public sealed class TcpExamServer : IExamServer
     }
 
     /// <summary>Sınav hâlâ yeni girişlere açık mı (dağıtıldı, bitirilmedi, süresi dolmadı)?</summary>
-    private (Exam Copy, DateTime? EndsAt)? GetOpenExam()
+    private (Exam Copy, DateTime? EndsAt, bool OnlyOwnClass)? GetOpenExam()
     {
         lock (_examLock)
         {
             if (_activeExam is null || _studentCopy is null || _endedAt is not null) return null;
             if (_activeExam.EndsAt is DateTime end && DateTime.Now >= end) return null;
-            return (_studentCopy, _activeExam.EndsAt);
+            return (_studentCopy, _activeExam.EndsAt, _onlyOwnClass);
         }
     }
+
+    private void LogOtherClass(ClientConnection conn, Exam exam) =>
+        Log(LogLevel.Uyari, conn.Ip, $"{conn.Number} sınavın sınıfında değil ({conn.User.ClassName ?? "sınıfı yok"} / {exam.ClassName}), sınav gönderilmedi");
 
     // ------------------------------------------------------------------ teslim
 
@@ -423,12 +442,12 @@ public sealed class TcpExamServer : IExamServer
 
             bool hasCoding = grade.Details.Any(d => d.Type == QuestionType.Kodlama);
             Log(LogLevel.Bilgi, conn.Ip,
-                $"{conn.Number} sınavı teslim etti — {grade.CorrectCount}/{grade.GradedCount} doğru, puan {grade.Percentage:0.0}"
+                $"{conn.Number} sınavı teslim etti — {grade.CorrectCount}/{grade.GradedCount} doğru, {ScoreLabel(grade.PendingCount > 0)} {grade.Percentage:0.0}"
                 + (hasCoding ? " (kodlama soruları değerlendiriliyor)" : ""));
 
             // Beklenmez: öğrenci cevabı aldı, değerlendirme kendi hatalarını loglar
             if (hasCoding)
-                _ = EvaluateCodeAsync(exam, submission, payload.Answers ?? new List<StudentAnswer>(), conn.Number, conn.Ip);
+                _ = EvaluateCodeAsync(exam, submission, conn.Number, conn.Ip);
         }
         catch (PostgresException pex) when (pex.SqlState == PostgresErrorCodes.UniqueViolation
                                             && pex.ConstraintName == "uq_submissions_exam_student")
@@ -452,37 +471,21 @@ public sealed class TcpExamServer : IExamServer
     /// <summary>
     /// Teslim kaydedildikten sonra arka planda çalışır: kodları tüm testlerle değerlendirir, sınavı yeniden puanlar
     /// ve teslimi günceller. Hata olursa teslim silinmez; ilk (kodlama hariç) puan ve "beklemede" durumu kalır.
-    /// Kaydedilmiş Submission nesnesi değiştirilmez, yeni bir kopya gönderilir (Mock servis aynı nesneyi
-    /// Sonuçlar ekranı için okuyabilir).
+    /// Beklemede kalanlar Sonuçlar ekranından yeniden değerlendirilebilir.
     /// </summary>
-    private async Task EvaluateCodeAsync(Exam exam, Submission saved, List<StudentAnswer> given, string number, string ip)
+    private async Task EvaluateCodeAsync(Exam exam, Submission saved, string number, string ip)
     {
         try
         {
-            var results = await _evaluator.EvaluateAsync(exam, given);
-            var grade = Grader.Grade(exam, given, results);
-
-            var updated = new Submission
-            {
-                Id = saved.Id,
-                ExamId = saved.ExamId,
-                Student = saved.Student,
-                SubmittedAt = saved.SubmittedAt,
-                IpAddress = saved.IpAddress,
-                Answers = BuildGradedAnswers(exam, given, grade, results),
-                EarnedPoints = grade.EarnedPoints,
-                MaxPoints = grade.MaxPoints,
-                CorrectCount = grade.CorrectCount,
-                GradedCount = grade.GradedCount,
-                Score = grade.Percentage
-            };
-            await _exams.UpdateCodeGradingAsync(updated);
+            var outcome = await _submissionGrader.GradePendingAsync(exam, saved);
+            if (outcome is null) return;   // Sonuçlar ekranından zaten değerlendiriliyor
+            var (updated, results) = outcome;
 
             var summary = string.Join(", ", results.Select(r =>
                 r.Value.RunnerFailed ? $"soru {r.Key}: değerlendirilemedi"
                 : !r.Value.Compiled ? $"soru {r.Key}: derlenmedi"
                 : $"soru {r.Key}: {r.Value.PassedTests}/{r.Value.TotalTests} test" + ComplexitySuffix(r.Value)));
-            Log(LogLevel.Bilgi, ip, $"{number} kodlama değerlendirmesi bitti — {summary}; yeni puan {grade.Percentage:0.0}");
+            Log(LogLevel.Bilgi, ip, $"{number} kodlama değerlendirmesi bitti — {summary}; {ScoreLabel(updated.Answers.Any(a => a.IsPending))} {updated.Score:0.0}");
 
             foreach (var (qid, r) in results.Where(r => r.Value.RunnerFailed))
                 Log(LogLevel.Hata, "Sunucu",
@@ -494,6 +497,9 @@ public sealed class TcpExamServer : IExamServer
             Log(LogLevel.Hata, "Sunucu", $"{number} kodlama değerlendirmesi kaydedilemedi, beklemede kaldı: {ex.Message}");
         }
     }
+
+    /// <summary>Log için: bekleyen kodlama sorusu varsa puan kesin değildir.</summary>
+    private static string ScoreLabel(bool hasPending) => hasPending ? "geçici puan" : "puan";
 
     /// <summary>Log için: " · zaman O(n log n), yer O(n)" (analiz yapılmadıysa boş).</summary>
     private static string ComplexitySuffix(CodeRunResult r) => r.ComplexityAnalyzed
@@ -507,11 +513,8 @@ public sealed class TcpExamServer : IExamServer
     ///  - Sınavda olmayan soru id'leri yok sayılır; aynı soruya birden fazla cevap geldiyse Grader gibi sonuncusu alınır.
     ///  - Seçilen şık o soruya ait değilse NULL yazılır (FK hatası tüm teslimi düşürmesin).
     ///  - IsCorrect / EarnedPoints / IsPending her zaman Grader sonucundan gelir (istemciden gelene güvenilmez).
-    ///  - CodeResult yalnızca sunucudaki değerlendirmeden gelir; gcc çalışamadıysa (RunnerFailed) eklenmez,
-    ///    çünkü code_results'a "derlenmedi" yazmak öğrencinin hatasıymış gibi görünür.
     /// </summary>
-    private static List<StudentAnswer> BuildGradedAnswers(Exam exam, List<StudentAnswer>? given, GradeResult grade,
-                                                          IReadOnlyDictionary<int, CodeRunResult>? codeResults = null)
+    private static List<StudentAnswer> BuildGradedAnswers(Exam exam, List<StudentAnswer>? given, GradeResult grade)
     {
         var byQuestion = (given ?? new List<StudentAnswer>())
             .GroupBy(a => a.QuestionId)
@@ -532,9 +535,7 @@ public sealed class TcpExamServer : IExamServer
                 // Beklemedeki kodlama sorusu: doğru/yanlış ve puan boş
                 IsCorrect = d.IsPending ? null : d.IsCorrect,
                 EarnedPoints = d.IsPending ? null : d.EarnedPoints,
-                IsPending = d.IsPending,
-                CodeResult = codeResults is not null && codeResults.TryGetValue(d.QuestionId, out var run) && !run.RunnerFailed
-                    ? run : null
+                IsPending = d.IsPending
             };
         }).ToList();
     }

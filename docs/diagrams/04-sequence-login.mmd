@@ -8,20 +8,20 @@ sequenceDiagram
     participant A as Egitmen.exe · Şifre kontrolü
     participant DB as PostgreSQL (localhost)
 
-    O->>UI: Rol=Öğrenci, numara, şifre, sunucu IP
+    O->>UI: numara, şifre, sunucu IP
     UI->>VM: LoginCommand
     VM->>VM: Alanları doğrula (boş mu, IP geçerli mi)
     VM->>C: ConnectAsync(ip, 5050)
     C->>S: TCP bağlantısı
     S-->>C: Bağlantı kabul
-    C->>S: LOGIN {numara, şifre, rol}
-    S->>S: Bu numara başka PC'de açık mı?
+    C->>S: LOGIN {numara, şifre}
     S->>A: Doğrula(numara, şifre)
-    A->>DB: SELECT password_hash, role FROM users WHERE username=?
+    A->>DB: SELECT ... FROM users WHERE role = Ogrenci AND student_number = ?
     DB-->>A: kayıt
     A->>A: Şifre hash karşılaştır (BCrypt)
     alt Bilgiler doğru
-        A-->>S: Session(token)
+        A-->>S: User
+        S->>S: Sınavı teslim etmiş mi? Başka IP'de açık mı?<br/>(öyleyse LOGIN_FAIL), değilse token üret
         S->>DB: INSERT INTO logs (bağlandı)
         S-->>C: LOGIN_OK {token, ad soyad}
         C-->>VM: Session
@@ -31,5 +31,5 @@ sequenceDiagram
         A-->>S: null
         S-->>C: LOGIN_FAIL
         C-->>VM: null
-        VM-->>UI: "Kullanıcı adı veya şifre hatalı"
+        VM-->>UI: "Öğrenci numarası veya şifre hatalı"
     end

@@ -1,0 +1,22 @@
+flowchart TD
+    A([Teslim kaydedildi, öğrenciye SubmitOk gitti]) --> B["Arka planda: gcc -std=c11 -O0 main.c -o main.exe -lm<br/>(zaman aşımı: 15 sn)"]
+    B --> B0{gcc çalıştı mı?}
+    B0 -- Hayır --> B1[Cevap beklemede kalır<br/>eğitmen sonra yeniden değerlendirir] --> Z([Bitti])
+    B0 -- Evet --> C{Kod derlendi mi?}
+    C -- Hayır --> C1[Derleyici çıktısını sakla<br/>puan = 0] --> R
+    C -- Evet --> D["Gizliler dahil her test için<br/>girdiyi ver, çıktıyı karşılaştır<br/>(test başına 2 sn)"]
+    D --> E{En az bir test geçti ve<br/>soruda girdi şablonu var mı?}
+    E -- Hayır --> Q1["Puan = P × geçen / toplam"] --> R
+    E -- Evet --> F["Isınma: programı bir kez çalıştır, ölçme<br/>n = 4.000'den 1.024.000'e ikişer katla<br/>(eğitmen başka liste verebilir)"]
+    F --> G["Her n için 3 kez çalıştır:<br/>t(n) = en kısa süre<br/>m(n) = en düşük tepe bellek"]
+    G --> G1{3 sn aşıldı veya<br/>program çöktü mü?}
+    G1 -- Evet --> G2[Daha büyük n denenmez] --> H
+    G1 -- Hayır, n listesi bitti --> H
+    H{En az 3 ölçüm var mı?} -- Hayır --> H1[Karmaşıklık belirlenemedi<br/>uyum = 0] --> Q
+    H -- Evet --> I{Değer n ile<br/>belirgin artıyor mu?}
+    I -- Hayır --> I1["O(1)"] --> M
+    I -- Evet --> J["Her aday f için en küçük kareler:<br/>değer ≈ a + b·f(n), a ≥ 0, b > 0<br/>zaman: log n, n, n log n, n², n³, 2ⁿ<br/>yer: aynısı, log n hariç"]
+    J --> K["Hatası en küçük hatanın 2 katını aşmayan adaylardan<br/>en basitini seç<br/>(yerde 600 KB ölçüm payı da uyumlu sayılır)"]
+    K --> M["uyum: zaman ve yerden beklenen her biri için<br/>ölçülen ≤ beklenen ise 1, değilse 0; ortalaması"]
+    M --> Q["Puan = P × geçen / toplam ×<br/>(w_test + w_karmaşıklık × uyum)"]
+    Q --> R[submissions, answers ve code_results güncellenir<br/>log yazılır] --> Z

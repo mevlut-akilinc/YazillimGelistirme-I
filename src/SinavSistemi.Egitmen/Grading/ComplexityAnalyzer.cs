@@ -94,10 +94,10 @@ public sealed class ComplexityAnalyzer
             return new ComplexityAnalysis(null, null, points, log.ToString().TrimEnd());
         }
 
-        var time = ComplexityFitter.Fit(points.Select(p => (p.N, p.TimeMs)).ToList(), ComplexityFitter.TimeFlatThreshold);
+        var time = ComplexityFitter.FitTime(points.Select(p => (p.N, p.TimeMs)).ToList());
         var space = points.Any(p => p.MemoryKb <= 0)
             ? null
-            : ComplexityFitter.Fit(points.Select(p => (p.N, p.MemoryKb)).ToList(), ComplexityFitter.SpaceFlatThreshold);
+            : ComplexityFitter.FitSpace(points.Select(p => (p.N, p.MemoryKb)).ToList());
 
         log.AppendLine($"Zaman: {Show(time?.Best)}  ({time?.Explanation ?? "ölçülemedi"})");
         log.AppendLine($"Yer:   {Show(space?.Best)}  ({space?.Explanation ?? "bellek okunamadı"})");
@@ -145,8 +145,20 @@ public static class ComplexityFitter
     /// </summary>
     public static readonly (double Absolute, double Relative) SpaceFlatThreshold = (32.0, 0.0);
 
-    private static readonly Complexity[] Candidates =
+    /// <summary>
+    /// Tepe bellekteki ölçüm payı (KB). Windows, program kapanırken tepe belleğe ~430 KB ekler (ölçüldü: 408–432 KB; başka bilgisayarlar için 600 alındı).
+    /// Büyük dizisini free() ile geri veren programda bu pay küçük n'lerde görünür, büyük n'lerde görünmez; düz başlayıp
+    /// sonra artan eğri, O(n) bellekli doğru kodu O(n log n) gösteriyordu. Sapmaları bu payın içinde kalan aday ölçümle
+    /// uyumlu sayılır ve sadelik kuralına göre en basiti seçilir.
+    /// Bedeli: toplam artış ~0,6 MB'ı geçmiyorsa O(n) ile daha kötüsü ayrılamaz, O(n) denir (öğrenci lehine).
+    /// </summary>
+    public const double SpaceMeasurementSlack = 600.0;
+
+    private static readonly Complexity[] TimeCandidates =
         { Complexity.OLogN, Complexity.ON, Complexity.ONLogN, Complexity.ON2, Complexity.ON3, Complexity.O2N };
+
+    /// <summary>O(log n) yok: log n kadar bellek (ör. özyineleme yığını) 4 KB'lık sayfadan küçüktür, ölçülemez ve O(1) görünür.</summary>
+    private static readonly Complexity[] SpaceCandidates = TimeCandidates.Where(c => c != Complexity.OLogN).ToArray();
 
     public static double F(Complexity c, double n) => c switch
     {
@@ -160,34 +172,43 @@ public static class ComplexityFitter
         _ => throw new ArgumentOutOfRangeException(nameof(c))
     };
 
-    public static FitResult? Fit(IReadOnlyList<(int N, double Y)> points, (double Absolute, double Relative) flat)
+    public static FitResult? FitTime(IReadOnlyList<(int N, double Ms)> points) => Fit(points, TimeFlatThreshold, TimeCandidates, slack: 0);
+
+    public static FitResult? FitSpace(IReadOnlyList<(int N, double Kb)> points) => Fit(points, SpaceFlatThreshold, SpaceCandidates, SpaceMeasurementSlack);
+
+    /// <param name="slack">Ölçüm payı: sapmalarının en büyüğü ile en küçüğü arasındaki fark bunu geçmeyen aday, uyumlu sayılır.</param>
+    private static FitResult? Fit(
+        IReadOnlyList<(int N, double Y)> points, (double Absolute, double Relative) flat, Complexity[] candidates, double slack)
     {
         if (points.Count < MinPoints) return null;
 
         double minY = points.Min(p => p.Y), maxY = points.Max(p => p.Y);
         double growth = points[^1].Y - points[0].Y;
         double threshold = Math.Max(flat.Absolute, flat.Relative * minY);
-        if (growth < threshold && maxY - minY < 2 * threshold)
+        if (growth < threshold && maxY - minY < Math.Max(2 * threshold, slack))
             return new FitResult(Complexity.O1, new Dictionary<Complexity, double>(),
                 string.Create(CultureInfo.InvariantCulture, $"artış {growth:0.#} < eşik {threshold:0.#}: sabit"));
 
         double meanY = points.Average(p => p.Y);
         double tss = points.Sum(p => (p.Y - meanY) * (p.Y - meanY));
         var rss = new Dictionary<Complexity, double>();
+        var withinSlack = new HashSet<Complexity>();
 
-        foreach (var c in Candidates)
+        foreach (var c in candidates)
         {
             var f = points.Select(p => F(c, p.N)).ToArray();
             if (f.Any(v => double.IsInfinity(v) || double.IsNaN(v))) continue;
             var r = FitLine(f, points.Select(p => p.Y).ToArray());
-            if (r is not null) rss[c] = r.Value;
+            if (r is null) continue;
+            rss[c] = r.Value.Rss;
+            if (r.Value.Spread <= slack) withinSlack.Add(c);
         }
 
         if (rss.Count == 0)   // hiçbir artan eğri uymadı (ölçümler azalıyor): sabit kabul et
             return new FitResult(Complexity.O1, new Dictionary<Complexity, double>(), "artan eğri uymadı: sabit");
 
         double best = rss.Values.Min();
-        var chosen = rss.Where(kv => kv.Value <= best * (1 + SimplicityTolerance) + 1e-12)
+        var chosen = rss.Where(kv => kv.Value <= best * (1 + SimplicityTolerance) + 1e-12 || withinSlack.Contains(kv.Key))
                         .OrderBy(kv => kv.Key)     // enum sırası = basitten karmaşığa
                         .First().Key;
 
@@ -199,11 +220,12 @@ public static class ComplexityFitter
     }
 
     /// <summary>
-    /// y ≈ a + b·f en küçük kareler, a ≥ 0 ve b > 0 kısıtlı. RSS döner; b ≤ 0 ise (eğri azalıyor) null.
+    /// y ≈ a + b·f en küçük kareler, a ≥ 0 ve b > 0 kısıtlı. RSS ve sapmaların aralığını (en büyük − en küçük) döner;
+    /// b ≤ 0 ise (eğri azalıyor) null.
     /// Serbest çözümde a &lt; 0 çıkarsa kısıtlı en iyi çözüm a = 0 sınırındadır: y ≈ b·f.
     /// f değerleri çok büyük olabildiği için (n³) hesap f/max(f) ölçeğinde yapılır.
     /// </summary>
-    private static double? FitLine(double[] f, double[] y)
+    private static (double Rss, double Spread)? FitLine(double[] f, double[] y)
     {
         double scale = f.Max();
         if (scale <= 0) return null;
@@ -224,8 +246,7 @@ public static class ComplexityFitter
         }
         if (b <= 0) return null;
 
-        double rss = 0;
-        for (int i = 0; i < k; i++) { double e = y[i] - (a + b * x[i]); rss += e * e; }
-        return rss;
+        var errors = x.Zip(y, (u, v) => v - (a + b * u)).ToArray();
+        return (errors.Sum(e => e * e), errors.Max() - errors.Min());
     }
 }

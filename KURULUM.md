@@ -130,6 +130,8 @@ postgres=# \q
 
 ### 6.2 Şema ve demo verisi
 
+> Kendi öğrencilerinizi SQL ile eklemeniz gerekmez: Egitmen.exe → **Öğrenciler** ekranı. Demo öğrencilerini de oradan silebilirsiniz.
+
 ```bat
 psql -U sinav_app -d sinav_db -h localhost -f db/01_schema.sql
 psql -U sinav_app -d sinav_db -h localhost -f db/02_seed.sql

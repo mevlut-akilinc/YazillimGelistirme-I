@@ -8,6 +8,14 @@ using SinavSistemi.Ogrenci.Services;
 
 namespace SinavSistemi.Ogrenci.ViewModels;
 
+/// <summary>Cevapların neden gönderildiği (teslim ekranındaki açıklama için).</summary>
+public enum SubmitReason
+{
+    Ogrenci,
+    SureDoldu,
+    EgitmenBitirdi
+}
+
 /// <summary>Öğrencinin sınav çözdüğü ekran. Soru gezgini + sayaç + gönderim.</summary>
 public class ExamSessionViewModel : ObservableObject
 {
@@ -17,25 +25,39 @@ public class ExamSessionViewModel : ObservableObject
     private string _remaining = "";
     private bool _isCritical, _isSubmitting, _isLocked;
 
-    public ExamSessionViewModel(Exam exam)
+    // Değişiklikler her saniye (Tick) diske yazılır; her tuşta dosya yazılmaz
+    private readonly AnswerBackup _backup;
+    private bool _hasUnsavedChanges;
+
+    public ExamSessionViewModel(Exam exam, string studentNumber)
     {
         _exam = exam;
+        _backup = new AnswerBackup(studentNumber, exam);
+        var restored = _backup.Load();
         foreach (var eq in exam.Questions.OrderBy(q => q.Order))
         {
             var a = new AnswerViewModel(eq, exam.Id);
+            if (restored?.FirstOrDefault(r => r.QuestionId == eq.Question.Id) is { } saved) a.Restore(saved);
             a.PropertyChanged += (_, e) =>
             {
+                if (e.PropertyName is nameof(AnswerViewModel.SelectedOption) or nameof(AnswerViewModel.Text) or nameof(AnswerViewModel.Code))
+                    _hasUnsavedChanges = true;
                 if (e.PropertyName == nameof(AnswerViewModel.IsAnswered)) OnAnsweredChanged();
             };
             Answers.Add(a);
         }
         _current = Answers[0];
         _current.IsCurrent = true;
+        if (restored is not null && AnsweredCount > 0)
+        {
+            Notice = "Önceki cevaplarınız geri yüklendi.";
+            OnAnsweredChanged();   // eğitmen ekranındaki sayı da güncellensin
+        }
 
         GoToCommand = new RelayCommand(p => { if (p is AnswerViewModel a) Current = a; });
         NextCommand = new RelayCommand(() => Step(+1), () => Index < Answers.Count - 1);
         PrevCommand = new RelayCommand(() => Step(-1), () => Index > 0);
-        SubmitCommand = new AsyncRelayCommand(() => SubmitAsync(auto: false), () => !_isLocked && !_isSubmitting);
+        SubmitCommand = new AsyncRelayCommand(() => SubmitAsync(SubmitReason.Ogrenci), () => !_isLocked && !_isSubmitting);
 
         _timer.Tick += (_, _) => Tick();
         _timer.Start();
@@ -43,6 +65,8 @@ public class ExamSessionViewModel : ObservableObject
     }
 
     public string ExamTitle => _exam.Title;
+    /// <summary>Uygulama yeniden açılıp cevaplar yedekten geldiyse öğrenciye gösterilir, yoksa boş.</summary>
+    public string Notice { get; } = "";
     public int TotalPoints => _exam.TotalPoints;
     public ObservableCollection<AnswerViewModel> Answers { get; } = new();
 
@@ -78,7 +102,17 @@ public class ExamSessionViewModel : ObservableObject
     public event Action<SubmitSummary>? Submitted;
 
     /// <summary>Eğitmen sınavı bitirdiğinde (ExamEnded mesajı) mevcut cevaplar otomatik gönderilir.</summary>
-    public Task ForceSubmitAsync() => IsLocked ? Task.CompletedTask : SubmitAsync(auto: true);
+    public Task ForceSubmitAsync() => IsLocked ? Task.CompletedTask : SubmitAsync(SubmitReason.EgitmenBitirdi);
+
+    /// <summary>Bekleyen değişiklikleri hemen yedekler (pencere kapanırken).</summary>
+    public void SaveBackup()
+    {
+        if (!_hasUnsavedChanges) return;
+        _hasUnsavedChanges = false;
+        _backup.Save(ToModels());
+    }
+
+    private List<StudentAnswer> ToModels() => Answers.Select(a => a.ToModel()).ToList();
 
     private void Step(int d)
     {
@@ -95,21 +129,23 @@ public class ExamSessionViewModel : ObservableObject
 
     private void Tick()
     {
+        SaveBackup();
         if (_exam.EndsAt is not DateTime end) { RemainingTime = "Süresiz"; return; }
         var left = end - DateTime.Now;
         if (left <= TimeSpan.Zero)
         {
             RemainingTime = "00:00";
             _timer.Stop();
-            if (!_isLocked) _ = SubmitAsync(auto: true);
+            if (!_isLocked) _ = SubmitAsync(SubmitReason.SureDoldu);
             return;
         }
         RemainingTime = left.ToString(left.TotalHours >= 1 ? @"h\:mm\:ss" : @"mm\:ss");
         IsTimeCritical = left.TotalSeconds <= 60;
     }
 
-    private async Task SubmitAsync(bool auto)
+    private async Task SubmitAsync(SubmitReason reason)
     {
+        bool auto = reason != SubmitReason.Ogrenci;
         if (!auto)
         {
             int empty = Answers.Count - AnsweredCount;
@@ -122,16 +158,18 @@ public class ExamSessionViewModel : ObservableObject
         _isSubmitting = true;
         IsLocked = true;
         _timer.Stop();
+        SaveBackup();
         try
         {
-            SubmitResultPayload result = await ServiceLocator.Client.SubmitAsync(_exam.Id, Answers.Select(a => a.ToModel()).ToList());
+            SubmitResultPayload result = await ServiceLocator.Client.SubmitAsync(_exam.Id, ToModels());
             if (!result.Accepted)
             {
                 // Sunucu süre dolduğu için reddetti; cevaplar kilitli kalır
                 Dialogs.Error("Gönderim kabul edilmedi: " + (result.Reason ?? "bilinmeyen sebep"));
                 return;
             }
-            Submitted?.Invoke(new SubmitSummary(result.ServerTime, AnsweredCount, Answers.Count, auto));
+            _backup.Delete();
+            Submitted?.Invoke(new SubmitSummary(result.ServerTime, AnsweredCount, Answers.Count, reason));
         }
         catch (Exception ex)
         {
@@ -235,6 +273,14 @@ public class AnswerViewModel : ObservableObject
         IsRunning = true;
         try { RunResult = await ServiceLocator.CodeRunner.CompileAndTestAsync(Code, Question.TestCases); }
         finally { IsRunning = false; }
+    }
+
+    /// <summary>Yedekten gelen cevabı yerine koyar.</summary>
+    public void Restore(StudentAnswer saved)
+    {
+        if (IsMultipleChoice) SelectedOption = Question.Options.FirstOrDefault(o => o.Id == saved.SelectedOptionId);
+        if (IsClassic) Text = saved.Text ?? "";
+        if (IsCoding && saved.Code is { } code) Code = code;
     }
 
     public StudentAnswer ToModel() => new()

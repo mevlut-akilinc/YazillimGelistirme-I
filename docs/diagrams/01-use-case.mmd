@@ -10,6 +10,7 @@ flowchart LR
         UC2a(("Soru ekle / düzenle / sil"))
         UC2b(("Kategorilendir"))
         UC2c(("Test senaryosu ve beklenen<br/>karmaşıklık tanımla"))
+        UC15(("Öğrenci hesaplarını yönet"))
         UC3(("Sınav / ödev oluştur"))
         UC3a(("Süre ve puan ağırlığı belirle"))
         UC4(("Sunucuyu başlat"))
@@ -27,6 +28,7 @@ flowchart LR
 
     E --- UC1
     E --- UC2
+    E --- UC15
     E --- UC3
     E --- UC4
     E --- UC5
@@ -45,5 +47,6 @@ flowchart LR
     UC5 -. "«include»" .-> UC4
     UC11 -. "«extend»" .-> UC10
     UC12 -. "«include»" .-> UC13
-    UC11 -. "«include»" .-> UC14
+    UC14 -. "«extend»" .-> UC13
     UC11 --- G
+    UC13 --- G

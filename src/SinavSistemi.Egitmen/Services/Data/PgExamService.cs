@@ -256,6 +256,39 @@ public sealed class PgExamService(NpgsqlDataSource dataSource, IAuthService auth
         await tx.CommitAsync();
     }
 
+    public async Task<IReadOnlyList<Submission>> GetSubmissionsAsync(int examId)
+    {
+        await using var conn = await dataSource.OpenConnectionAsync();
+        await using var grid = await conn.QueryMultipleAsync(
+            """
+            SELECT s.id, s.submitted_at, COALESCE(s.client_ip, '') AS ip_address,
+                   COALESCE(s.earned_points, 0) AS earned_points, COALESCE(s.max_points, 0) AS max_points,
+                   COALESCE(s.correct_count, 0) AS correct_count, COALESCE(s.graded_count, 0) AS graded_count,
+                   COALESCE(s.score, 0) AS score,
+                   u.id AS student_id, u.username, u.full_name, u.student_number, u.class_name
+            FROM submissions s
+            JOIN users u ON u.id = s.student_id
+            WHERE s.exam_id = @examId
+            ORDER BY s.submitted_at, s.id;
+
+            SELECT a.submission_id, a.question_id, a.selected_option_id, a.answer_text AS text, a.code,
+                   a.is_correct, a.earned_points, a.is_pending,
+                   (c.answer_id IS NOT NULL) AS has_code_result,
+                   COALESCE(c.compiled, false) AS compiled, COALESCE(c.compiler_output, '') AS compiler_output,
+                   COALESCE(c.passed_tests, 0) AS passed_tests, COALESCE(c.total_tests, 0) AS total_tests,
+                   c.measured_time, c.measured_space, c.analysis_detail
+            FROM answers a
+            JOIN submissions s ON s.id = a.submission_id
+            LEFT JOIN code_results c ON c.answer_id = a.id
+            WHERE s.exam_id = @examId
+            ORDER BY a.submission_id, a.id;
+            """, new { examId });
+
+        var submissions = (await grid.ReadAsync<SubmissionRow>()).ToList();
+        var answers = (await grid.ReadAsync<AnswerRow>()).ToLookup(a => a.SubmissionId);
+        return submissions.Select(s => s.ToSubmission(examId, answers[s.Id])).ToList();
+    }
+
     public async Task<IReadOnlyList<ResultRow>> GetResultsAsync(int examId)
     {
         await using var conn = await dataSource.OpenConnectionAsync();
@@ -267,13 +300,21 @@ public sealed class PgExamService(NpgsqlDataSource dataSource, IAuthService auth
                    u.full_name,
                    COALESCE(u.class_name, '')     AS class_name,
                    COALESCE(s.correct_count, 0)   AS correct_count,
-                   COALESCE(s.graded_count, 0)    AS total_questions,
+                   an.total_questions,
+                   an.pending_count,
                    COALESCE(s.score, 0)           AS score,
                    s.submitted_at,
                    cx.time_complexity,
                    cx.space_complexity
             FROM submissions s
             JOIN users u ON u.id = s.student_id
+            -- Teslimde sınavın her sorusu için bir answers satırı vardır (cevaplanmamış olsa da)
+            CROSS JOIN LATERAL (
+                SELECT count(*)::int                             AS total_questions,
+                       (count(*) FILTER (WHERE a.is_pending))::int AS pending_count
+                FROM answers a
+                WHERE a.submission_id = s.id
+            ) an
             LEFT JOIN LATERAL (
                 SELECT string_agg(COALESCE(c.measured_time, '?'), ', ' ORDER BY eq.order_no)  AS time_complexity,
                        string_agg(COALESCE(c.measured_space, '?'), ', ' ORDER BY eq.order_no) AS space_complexity
@@ -386,6 +427,77 @@ public sealed class PgExamService(NpgsqlDataSource dataSource, IAuthService auth
         public int QuestionId { get; set; }
         public int Order { get; set; }
         public int Points { get; set; }
+    }
+
+    private sealed class SubmissionRow
+    {
+        public int Id { get; set; }
+        public DateTime SubmittedAt { get; set; }
+        public string IpAddress { get; set; } = "";
+        public int EarnedPoints { get; set; }
+        public int MaxPoints { get; set; }
+        public int CorrectCount { get; set; }
+        public int GradedCount { get; set; }
+        public double Score { get; set; }
+        public int StudentId { get; set; }
+        public string Username { get; set; } = "";
+        public string FullName { get; set; } = "";
+        public string? StudentNumber { get; set; }
+        public string? ClassName { get; set; }
+
+        public Submission ToSubmission(int examId, IEnumerable<AnswerRow> answers) => new()
+        {
+            Id = Id,
+            ExamId = examId,
+            SubmittedAt = SubmittedAt,
+            IpAddress = IpAddress,
+            EarnedPoints = EarnedPoints,
+            MaxPoints = MaxPoints,
+            CorrectCount = CorrectCount,
+            GradedCount = GradedCount,
+            Score = Score,
+            Student = new User
+            {
+                Id = StudentId, Username = Username, FullName = FullName,
+                StudentNumber = StudentNumber, ClassName = ClassName, Role = UserRole.Ogrenci
+            },
+            Answers = answers.Select(a => a.ToAnswer()).ToList()
+        };
+    }
+
+    private sealed class AnswerRow
+    {
+        public int SubmissionId { get; set; }
+        public int QuestionId { get; set; }
+        public int? SelectedOptionId { get; set; }
+        public string? Text { get; set; }
+        public string? Code { get; set; }
+        public bool? IsCorrect { get; set; }
+        public int? EarnedPoints { get; set; }
+        public bool IsPending { get; set; }
+        public bool HasCodeResult { get; set; }
+        public bool Compiled { get; set; }
+        public string CompilerOutput { get; set; } = "";
+        public int PassedTests { get; set; }
+        public int TotalTests { get; set; }
+        public string? MeasuredTime { get; set; }
+        public string? MeasuredSpace { get; set; }
+        public string? AnalysisDetail { get; set; }
+
+        public StudentAnswer ToAnswer() => new()
+        {
+            QuestionId = QuestionId, SelectedOptionId = SelectedOptionId, Text = Text, Code = Code,
+            IsCorrect = IsCorrect, EarnedPoints = EarnedPoints, IsPending = IsPending,
+            CodeResult = !HasCodeResult ? null : new CodeRunResult
+            {
+                Compiled = Compiled, CompilerOutput = CompilerOutput, PassedTests = PassedTests, TotalTests = TotalTests,
+                MeasuredTime = QuestionData.ParseComplexity(MeasuredTime),
+                MeasuredSpace = QuestionData.ParseComplexity(MeasuredSpace),
+                // Ayrı kolon yok: analiz yapıldıysa (başarısız olsa da) analysis_detail her zaman yazılır
+                ComplexityAnalyzed = AnalysisDetail is not null,
+                ComplexityDetail = AnalysisDetail
+            }
+        };
     }
 
     private sealed class LogRow

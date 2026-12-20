@@ -12,16 +12,22 @@ public record QuestionGrade(
     bool IsCorrect,
     bool IsPending);
 
-/// <summary>Bir öğrencinin sınav sonucu.</summary>
+/// <summary>
+/// Bir öğrencinin sınav sonucu. MaxPoints sınavın TÜM sorularını kapsar (bekleyenler dahil);
+/// PendingCount > 0 ise puan geçicidir, bekleyen sorular puanlanınca artabilir.
+/// </summary>
 public record GradeResult(
     int EarnedPoints,
     int MaxPoints,
     int CorrectCount,
     int GradedCount,
+    int PendingCount,
     IReadOnlyList<QuestionGrade> Details)
 {
     /// <summary>100 üzerinden puan.</summary>
-    public double Percentage => MaxPoints == 0 ? 0 : Math.Round(EarnedPoints * 100.0 / MaxPoints, 1);
+    public double Percentage => ToPercentage(EarnedPoints, MaxPoints);
+
+    public static double ToPercentage(int earned, int max) => max == 0 ? 0 : Math.Round(earned * 100.0 / max, 1);
 }
 
 /// <summary>
@@ -29,7 +35,8 @@ public record GradeResult(
 /// kodlama sorularını sunucudaki test sonucuna göre puanlar (final isteri 4).
 ///
 /// Kodlama sorusunun sonucu yoksa (teslim yeni alındı, kod arka planda değerlendiriliyor) veya
-/// gcc sunucuda çalıştırılamadıysa soru "beklemede" işaretlenir ve toplama katılmaz.
+/// gcc sunucuda çalıştırılamadıysa soru "beklemede" işaretlenir: şimdilik 0 puan katar ama
+/// en yüksek puana dahildir. (Dahil edilmeseydi kalan soruların hepsini bilen öğrenci 100 almış görünürdü.)
 /// </summary>
 public static class Grader
 {
@@ -76,9 +83,10 @@ public static class Grader
         var graded = details.Where(d => !d.IsPending).ToList();
         return new GradeResult(
             EarnedPoints: graded.Sum(d => d.EarnedPoints),
-            MaxPoints: graded.Sum(d => d.MaxPoints),
+            MaxPoints: details.Sum(d => d.MaxPoints),
             CorrectCount: graded.Count(d => d.IsCorrect),
             GradedCount: graded.Count,
+            PendingCount: details.Count - graded.Count,
             Details: details);
     }
 
@@ -96,29 +104,37 @@ public static class Grader
         if (run is null || run.RunnerFailed)
             return new QuestionGrade(q.Id, q.Type, points, 0, false, IsPending: true);
 
+        int earned = CodingPoints(exam, q, points, run);
+        bool allPassed = run.Compiled && run.TotalTests > 0 && run.PassedTests == run.TotalTests;
+        return new QuestionGrade(q.Id, q.Type, points, earned, allPassed, IsPending: false);
+    }
+
+    /// <summary>Kodlama sorusunun puanı (formül: GradeCoding açıklaması). Öğrenci raporu da puanı bununla açıklar.</summary>
+    public static int CodingPoints(Exam exam, Question q, int points, CodeRunResult run)
+    {
         double factor = run.PassRatio;
         if (run.ComplexityAnalyzed)
         {
             var (wTest, wComplexity) = NormalizedWeights(exam);
             factor *= wTest + wComplexity * ComplexityFit(q, run);
         }
-
-        int earned = (int)Math.Round(points * factor, MidpointRounding.AwayFromZero);
-        bool allPassed = run.Compiled && run.TotalTests > 0 && run.PassedTests == run.TotalTests;
-        return new QuestionGrade(q.Id, q.Type, points, earned, allPassed, IsPending: false);
+        return (int)Math.Round(points * factor, MidpointRounding.AwayFromZero);
     }
+
+    /// <summary>Ölçülen, beklenen kadar iyi veya daha iyi mi? Ölçülemeyen (null) uymaz.</summary>
+    public static bool MeetsExpectation(Complexity expected, Complexity? measured) => measured is Complexity m && m <= expected;
 
     /// <summary>Karmaşıklık uyumu 0–1. Ölçülemeyen (null) karmaşıklık uyumsuz sayılır.</summary>
     public static double ComplexityFit(Question q, CodeRunResult run)
     {
         var checks = new List<bool>();
-        if (q.ExpectedTimeComplexity is Complexity t) checks.Add(run.MeasuredTime is Complexity mt && mt <= t);
-        if (q.ExpectedSpaceComplexity is Complexity s) checks.Add(run.MeasuredSpace is Complexity ms && ms <= s);
+        if (q.ExpectedTimeComplexity is Complexity t) checks.Add(MeetsExpectation(t, run.MeasuredTime));
+        if (q.ExpectedSpaceComplexity is Complexity s) checks.Add(MeetsExpectation(s, run.MeasuredSpace));
         return checks.Count == 0 ? 1 : checks.Count(c => c) / (double)checks.Count;
     }
 
     /// <summary>Ağırlıkların toplamı 1 değilse orantılanır; ikisi de 0 ise tamamı teste verilir.</summary>
-    private static (double Test, double Complexity) NormalizedWeights(Exam exam)
+    public static (double Test, double Complexity) NormalizedWeights(Exam exam)
     {
         double t = Math.Max(0, exam.TestCaseWeight), c = Math.Max(0, exam.ComplexityWeight);
         return t + c <= 0 ? (1, 0) : (t / (t + c), c / (t + c));

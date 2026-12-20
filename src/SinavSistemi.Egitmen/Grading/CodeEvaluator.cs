@@ -35,6 +35,8 @@ public sealed class CodeEvaluator
 
     public int MaxParallel { get; }
 
+    public Task<bool> IsCompilerAvailableAsync() => _runner.IsAvailableAsync();
+
     /// <summary>
     /// Sınavdaki her kodlama sorusu için öğrencinin kodunu değerlendirir.
     /// Dönüş: soru id → sonuç. Cevaplanmamış (boş) kod derlenmeden "derlenmedi, 0 test" sonucu alır.

@@ -46,13 +46,30 @@
             </Border>
         </UniformGrid>
 
-        <Border Style="{StaticResource Card}" Padding="0">
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12"
+                   Visibility="{Binding PendingNotice, Converter={StaticResource NullToVis}}">
+            <Button DockPanel.Dock="Right" Content="{Binding RegradeText}" Command="{Binding RegradeCommand}"
+                    Style="{StaticResource PrimaryButton}" Margin="16,0,0,0"/>
+            <TextBlock Text="{Binding PendingNotice}" TextWrapping="Wrap" VerticalAlignment="Center"
+                       Foreground="{StaticResource WarningBrush}" FontWeight="SemiBold"/>
+        </DockPanel>
+
+        <Border DockPanel.Dock="Top" Background="{StaticResource LineBrush}" CornerRadius="8" Padding="3" HorizontalAlignment="Left" Margin="0,0,0,12">
+            <StackPanel Orientation="Horizontal">
+                <RadioButton Content="Öğrenciler" Style="{StaticResource SegmentItem}" GroupName="ResultsTab" IsChecked="{Binding ShowStudents}" Width="130"/>
+                <RadioButton Content="Soru istatistikleri" Style="{StaticResource SegmentItem}" GroupName="ResultsTab" IsChecked="{Binding ShowQuestions}" Width="160"/>
+            </StackPanel>
+        </Border>
+
+        <Grid>
+        <Border Style="{StaticResource Card}" Padding="0" Visibility="{Binding ShowStudents, Converter={StaticResource BoolToVis}}">
             <DataGrid ItemsSource="{Binding Rows}" SelectedItem="{Binding SelectedRow}" CanUserSortColumns="True">
                 <DataGrid.Columns>
-                    <DataGridTextColumn Header="ÖĞRENCİ NO" Binding="{Binding StudentNumber}" Width="110"/>
-                    <DataGridTextColumn Header="AD SOYAD" Binding="{Binding FullName}" Width="*"/>
-                    <DataGridTextColumn Header="SINIF" Binding="{Binding ClassName}" Width="70"/>
-                    <DataGridTemplateColumn Header="DOĞRU" Width="90" SortMemberPath="CorrectCount">
+                    <!-- MinWidth: dar pencerede yalnızca ad ve puan çubuğu daralır, Rapor düğmesi görünür kalır -->
+                    <DataGridTextColumn Header="ÖĞRENCİ NO" Binding="{Binding StudentNumber}" Width="100" MinWidth="96"/>
+                    <DataGridTextColumn Header="AD SOYAD" Binding="{Binding FullName}" Width="*" MinWidth="84"/>
+                    <DataGridTextColumn Header="SINIF" Binding="{Binding ClassName}" Width="60" MinWidth="54"/>
+                    <DataGridTemplateColumn Header="DOĞRU" Width="70" MinWidth="64" SortMemberPath="CorrectCount">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
                                 <TextBlock>
@@ -61,7 +78,7 @@
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
-                    <DataGridTemplateColumn Header="PUAN" Width="160" SortMemberPath="Score">
+                    <DataGridTemplateColumn Header="PUAN" Width="130" MinWidth="55" SortMemberPath="Score">
                         <DataGridTemplateColumn.CellTemplate>
                             <DataTemplate>
                                 <Grid>
@@ -77,11 +94,90 @@
                             </DataTemplate>
                         </DataGridTemplateColumn.CellTemplate>
                     </DataGridTemplateColumn>
-                    <DataGridTextColumn Header="ZAMAN K." Binding="{Binding TimeComplexity}" Width="100"/>
-                    <DataGridTextColumn Header="YER K." Binding="{Binding SpaceComplexity}" Width="80"/>
-                    <DataGridTextColumn Header="TESLİM" Binding="{Binding SubmittedAt, StringFormat=HH:mm:ss}" Width="90"/>
+                    <DataGridTextColumn Header="ZAMAN K." Binding="{Binding TimeComplexity}" Width="90" MinWidth="84"/>
+                    <DataGridTextColumn Header="YER K." Binding="{Binding SpaceComplexity}" Width="90" MinWidth="82"/>
+                    <DataGridTextColumn Header="DURUM" Binding="{Binding StatusText}" Width="120" MinWidth="106"/>
+                    <DataGridTextColumn Header="TESLİM" Binding="{Binding SubmittedAt, StringFormat=HH:mm:ss}" Width="80" MinWidth="70"/>
+                    <DataGridTemplateColumn Width="75" MinWidth="72">
+                        <DataGridTemplateColumn.CellTemplate>
+                            <DataTemplate>
+                                <Button Content="Rapor" Style="{StaticResource LinkButton}"
+                                        Command="{Binding DataContext.OpenReportCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                        CommandParameter="{Binding}"/>
+                            </DataTemplate>
+                        </DataGridTemplateColumn.CellTemplate>
+                    </DataGridTemplateColumn>
                 </DataGrid.Columns>
             </DataGrid>
         </Border>
+
+        <!-- Soru bazında sınıf istatistikleri (QuestionStats) -->
+        <ScrollViewer VerticalScrollBarVisibility="Auto" Visibility="{Binding ShowQuestions, Converter={StaticResource BoolToVis}}">
+            <ItemsControl ItemsSource="{Binding QuestionStats}" Focusable="False">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border Style="{StaticResource Card}" Padding="16,12" Margin="0,0,0,10">
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="110"/>
+                                        <ColumnDefinition Width="120"/>
+                                        <ColumnDefinition Width="80"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Margin="0,0,16,0">
+                                        <TextBlock FontSize="13" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text}">
+                                            <Run Text="{Binding Order, Mode=OneWay, StringFormat={}{0}.}"/>
+                                            <Run Text="{Binding Text, Mode=OneWay}"/>
+                                        </TextBlock>
+                                        <TextBlock Text="{Binding Type, Converter={StaticResource EnumText}}" Style="{StaticResource Caption}" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1">
+                                        <TextBlock Text="DOĞRU ORANI" Style="{StaticResource FieldLabel}"/>
+                                        <TextBlock Text="{Binding CorrectText}" FontSize="14" FontWeight="SemiBold"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="ORT. PUAN" Style="{StaticResource FieldLabel}"/>
+                                        <TextBlock Text="{Binding AverageText}" FontSize="14" FontWeight="SemiBold"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="3">
+                                        <TextBlock Text="BEKLEYEN" Style="{StaticResource FieldLabel}"/>
+                                        <TextBlock Text="{Binding PendingCount}" FontSize="14" FontWeight="SemiBold"/>
+                                    </StackPanel>
+                                </Grid>
+
+                                <Grid Margin="0,12,0,0" Visibility="{Binding IsCoding, Converter={StaticResource BoolToVis}}">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="90"/>
+                                        <ColumnDefinition Width="110"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="DERLENEN" Style="{StaticResource FieldLabel}"/>
+                                        <TextBlock Text="{Binding CompiledText}" FontSize="14" FontWeight="SemiBold"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1">
+                                        <TextBlock Text="TEST BAŞARISI" Style="{StaticResource FieldLabel}"/>
+                                        <TextBlock Text="{Binding TestRateText}" FontSize="14" FontWeight="SemiBold"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="2" Margin="0,0,16,0">
+                                        <TextBlock Text="{Binding ExpectedTime, StringFormat=ZAMAN (beklenen {0})}" Style="{StaticResource FieldLabel}"/>
+                                        <TextBlock Text="{Binding TimeDistribution}" FontSize="13" TextWrapping="Wrap"/>
+                                        <TextBlock Text="{Binding TimeFitText, StringFormat=Uygun: {0}}" Style="{StaticResource Caption}" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="3" Margin="0,0,16,0">
+                                        <TextBlock Text="{Binding ExpectedSpace, StringFormat=YER (beklenen {0})}" Style="{StaticResource FieldLabel}"/>
+                                        <TextBlock Text="{Binding SpaceDistribution}" FontSize="13" TextWrapping="Wrap"/>
+                                        <TextBlock Text="{Binding SpaceFitText, StringFormat=Uygun: {0}}" Style="{StaticResource Caption}" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
+        </Grid>
     </DockPanel>
 </UserControl>

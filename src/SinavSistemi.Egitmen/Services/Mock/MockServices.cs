@@ -37,19 +37,20 @@ internal class MockAuthService : IAuthService
     }
 }
 
-/// <summary>Demo: listedeki (veya herhangi bir) numara + şifre 1234.</summary>
-internal class MockStudentAuthenticator : IStudentAuthenticator
+/// <summary>Demo: Öğrenciler ekranındaki hesaplar kendi şifresiyle, listede olmayan numaralar 1234 ile girer.</summary>
+internal class MockStudentAuthenticator(MockStudentService students) : IStudentAuthenticator
 {
     public Task<User?> ValidateAsync(string studentNumber, string password)
     {
+        var (known, user) = students.Check(studentNumber, password);
+        if (known) return Task.FromResult(user);
         if (password != "1234") return Task.FromResult<User?>(null);
 
-        var known = MockData.Students.FirstOrDefault(s => s.No == studentNumber);
         return Task.FromResult<User?>(new User
         {
             Username = studentNumber,
             StudentNumber = studentNumber,
-            FullName = known.Name ?? $"Öğrenci {studentNumber}",
+            FullName = $"Öğrenci {studentNumber}",
             ClassName = "1-A",
             Role = UserRole.Ogrenci
         });
@@ -127,6 +128,15 @@ internal class MockExamService : IExamService
         return Task.CompletedTask;
     }
 
+    public Task<IReadOnlyList<Submission>> GetSubmissionsAsync(int examId)
+    {
+        lock (_submissions)
+        {
+            return Task.FromResult<IReadOnlyList<Submission>>(
+                _submissions.Where(s => s.ExamId == examId).ToList());
+        }
+    }
+
     /// <summary>Kaydedilmiş teslimleri Sonuçlar ekranının satır biçimine çevirir.</summary>
     public Task<IReadOnlyList<ResultRow>> GetResultsAsync(int examId)
     {
@@ -141,7 +151,8 @@ internal class MockExamService : IExamService
                     FullName = s.Student.FullName,
                     ClassName = s.Student.ClassName ?? "",
                     CorrectCount = s.CorrectCount,
-                    TotalQuestions = s.GradedCount,
+                    TotalQuestions = s.Answers.Count,
+                    PendingCount = s.Answers.Count(a => a.IsPending),
                     Score = s.Score,
                     SubmittedAt = s.SubmittedAt,
                     TimeComplexity = JoinMeasured(s, r => r.MeasuredTime),
@@ -213,6 +224,7 @@ internal class MockExamServer : IExamServer
 
     public bool IsRunning { get; private set; }
     public string LocalAddress => "192.168.1.10";
+    public IReadOnlyList<string> OtherAddresses => [];
     public int Port { get; private set; }
 
     public event EventHandler<ConnectedStudent>? StudentConnected;
@@ -236,6 +248,7 @@ internal class MockExamServer : IExamServer
                 {
                     StudentNumber = s.No,
                     FullName = s.Name,
+                    ClassName = "1-A",
                     IpAddress = s.Ip,
                     ConnectedAt = DateTime.Now,
                     State = ClientState.Bagli
@@ -272,7 +285,7 @@ internal class MockExamServer : IExamServer
         return Task.CompletedTask;
     }
 
-    public Task BroadcastExamAsync(Exam exam)
+    public Task BroadcastExamAsync(Exam exam, bool onlyOwnClass = false)
     {
         foreach (var s in _students.Where(x => x.State == ClientState.Bagli))
         {
